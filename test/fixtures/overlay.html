@@ -17,65 +17,101 @@
     <div id="wrap"><div id="map"></div></div>
 
     <script>
-        // ?leaflet=2 loads the Leaflet 2 build instead of Leaflet 1. document.write
-        // is deliberate: it keeps the parser blocked, so the plugin's own <script>
-        // below still runs after Leaflet is on the page, which the UMD needs.
+        // Registered before Leaflet and the plugin load, so a plugin that throws
+        // while loading shows up here instead of as a timeout further down.
+        window.__errors = [];
+        window.addEventListener('error', function (e) { window.__errors.push(String(e.message)); });
+
+        // ?leaflet=<build> picks one of the builds vendored in examples/vendor/.
+        // One naming rule covers them all, so a new build needs only its files and
+        // a line in the BUILDS list of test/helpers/browser.mjs:
+        //
+        //   ?leaflet=1        leaflet.css         leaflet.js
+        //   ?leaflet=1.8.0    leaflet-1.8.0.css   leaflet-1.8.0.js   (none vendored yet)
+        //   ?leaflet=2        leaflet2.css        leaflet2-global.js
+        //   ?leaflet=2-alpha  leaflet2-alpha.css  leaflet2-alpha-global.js
+        //
+        // A Leaflet 2 package ships its ES module as leaflet.js; leaflet-global.js
+        // is the build that sets window.L, which a <script> page and this plugin's
+        // UMD both need. No parameter means Leaflet 1.
+        //
+        // document.write is deliberate: it keeps the parser blocked, so the
+        // plugin's own <script> below still runs after Leaflet is on the page,
+        // which the UMD needs.
         var params = new URLSearchParams(location.search);
-        var v2 = params.get('leaflet') === '2';
-        var base = '/examples/vendor/' + (v2 ? 'leaflet2' : 'leaflet');
+        var build = params.get('leaflet') || '1';
+        var two = build.charAt(0) === '2';
+        var stem = build === '1' ? 'leaflet' : two ? 'leaflet' + build : 'leaflet-' + build;
+        var base = '/examples/vendor/' + stem;
 
         document.write('<link rel="stylesheet" href="' + base + '.css">');
-        document.write('<scr' + 'ipt src="' + base + (v2 ? '-global' : '') + '.js"></scr' + 'ipt>');
+        document.write('<scr' + 'ipt src="' + base + (two ? '-global' : '') + '.js"></scr' + 'ipt>');
     </script>
     <script src="/dist/index.js"></script>
     <script>
         // ?hidden=1 builds the map while its container is display:none, which is
         // the tab / modal / accordion case. ?shape=corners|bounds|degenerate picks
         // the solver branch: a general quad, an axis-aligned box, or a collapsed
-        // quad with no projective transform.
+        // quad with no projective transform. ?layer=none leaves the map empty, for
+        // tests that build their own layers.
         //
         // Only constructor forms are used below. Leaflet 2 dropped the lowercase
         // factories (L.map, L.latLng, ...), and `new` works on both majors.
-        if (params.get('hidden') === '1') document.getElementById('wrap').className = 'hidden';
+        //
+        // Any failure is recorded in __fatal rather than left to throw, so the
+        // tests can report it at once instead of waiting for __ready to time out.
+        window.__leafletVersion = typeof L === 'undefined' ? undefined : L.version;
 
-        var latLng = function (lat, lng) { return new L.LatLng(lat, lng); };
+        try {
+            // Checked even with layer=none, so a plugin that failed to load is
+            // reported as that rather than as whatever a test trips over next.
+            if (typeof L.DistortableVideoOverlay !== 'function' || typeof L.distortableVideoOverlay !== 'function') {
+                throw new Error('the plugin did not register L.DistortableVideoOverlay and L.distortableVideoOverlay');
+            }
 
-        var CORNERS = {
-            topLeft: latLng(30.6, -129),
-            topRight: latLng(32, -100),
-            bottomRight: latLng(13, -97),
-            bottomLeft: latLng(13, -130)
-        };
-        var BOUNDS = [[32, -130], [13, -100]];
-        var VIEW = new L.LatLngBounds([latLng(6.9, -133.2), latLng(37.1, -96.8)]);
+            if (params.get('hidden') === '1') document.getElementById('wrap').className = 'hidden';
 
-        // All four distinct, but topRight/bottomRight/bottomLeft share a parallel,
-        // so the quad has no projective transform. areSomeCornersEqual misses this.
-        var DEGENERATE = {
-            topLeft: latLng(30, -129),
-            topRight: latLng(20, -120),
-            bottomRight: latLng(20, -110),
-            bottomLeft: latLng(20, -100)
-        };
+            var latLng = function (lat, lng) { return new L.LatLng(lat, lng); };
 
-        window.__errors = [];
-        window.addEventListener('error', function (e) { window.__errors.push(String(e.message)); });
+            var CORNERS = {
+                topLeft: latLng(30.6, -129),
+                topRight: latLng(32, -100),
+                bottomRight: latLng(13, -97),
+                bottomLeft: latLng(13, -130)
+            };
+            var BOUNDS = [[32, -130], [13, -100]];
+            var VIEW = new L.LatLngBounds([latLng(6.9, -133.2), latLng(37.1, -96.8)]);
 
-        var map = new L.Map('map', { zoomAnimation: true });
-        map.fitBounds(VIEW);
+            // All four distinct, but topRight/bottomRight/bottomLeft share a parallel,
+            // so the quad has no projective transform. areSomeCornersEqual misses this.
+            var DEGENERATE = {
+                topLeft: latLng(30, -129),
+                topRight: latLng(20, -120),
+                bottomRight: latLng(20, -110),
+                bottomLeft: latLng(20, -100)
+            };
 
-        var SHAPES = { bounds: BOUNDS, degenerate: DEGENERATE, corners: CORNERS };
-        var shape = SHAPES[params.get('shape')] || CORNERS;
-        window.__layer = L.distortableVideoOverlay('/examples/media/pacific.mp4', shape, {
-            muted: true, autoplay: true, loop: true
-        }).addTo(map);
+            var map = new L.Map('map', { zoomAnimation: true });
+            map.fitBounds(VIEW);
 
-        window.__map = map;
-        window.__corners = CORNERS;
-        window.__bounds = BOUNDS;
-        window.__shape = shape;
-        window.__leafletVersion = L.version;
-        window.__ready = true;
+            window.__map = map;
+            window.__corners = CORNERS;
+            window.__bounds = BOUNDS;
+            window.__videoUrl = '/examples/media/pacific.mp4';
+
+            if (params.get('layer') !== 'none') {
+                var SHAPES = { bounds: BOUNDS, degenerate: DEGENERATE, corners: CORNERS };
+                var shape = SHAPES[params.get('shape')] || CORNERS;
+                window.__shape = shape;
+                window.__layer = L.distortableVideoOverlay(window.__videoUrl, shape, {
+                    muted: true, autoplay: true, loop: true
+                }).addTo(map);
+            }
+
+            window.__ready = true;
+        } catch (e) {
+            window.__fatal = String(e && e.message || e);
+        }
     </script>
 </body>
 

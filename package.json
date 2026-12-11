@@ -13,7 +13,7 @@
     "build": "rollup -c",
     "prepack": "npm run build",
     "typecheck": "tsc -p test/types/tsconfig.json",
-    "test": "npm run typecheck && node --test test/exports.test.mjs test/render.test.mjs",
+    "test": "npm run typecheck && node --test test/exports.test.mjs test/render.test.mjs test/class.test.mjs",
     "watch": "rollup -c --watch",
     "demo:video": "node tools/make-demo-video.mjs"
   },

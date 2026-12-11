@@ -10,7 +10,7 @@ Enable to distort videos on Leaflet maps. Leaflet.DistortableVideo allows for pe
 | [`bounds.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/bounds.html) | 1.9.4 | North-up footage, `LatLngBounds` input, axis-aligned |
 | [`pointArray.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/pointArray.html) | 1.9.4 | The same rotated footage, corners as a clockwise array |
 | [`rotate.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/rotate.html) | 1.9.4 | Rotated footage on a rotated map via `leaflet-rotate-map` |
-| [`leaflet2.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/leaflet2.html) | 2.0.0-alpha.1 | Side by side against stock `L.VideoOverlay` |
+| [`leaflet2.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/leaflet2.html) | 2.0.0-beta.6 | Side by side against stock `L.VideoOverlay` |
 
 ## Requirements
 ### Dependancies
@@ -161,7 +161,7 @@ Two things change on the **calling** side, not in this plugin:
   that still exposes the global `L`:
 
 ```html
-<script src="https://unpkg.com/leaflet@2.0.0-alpha.1/dist/leaflet-global.js"></script>
+<script src="https://unpkg.com/leaflet@2.0.0-beta.6/dist/leaflet-global.js"></script>
 <script src="dist/index.js"></script>
 ```
 
@@ -174,11 +174,16 @@ L.distortableVideoOverlay(videoUrl, corners, { opacity: 0.8 }).addTo(map);
 All three `corners` shapes — the named-corners object, a `LatLngBounds`, and a point array —
 behave identically on both majors.
 
-> **Leaflet 2 support is provisional.** 2.0.0-alpha.1 is still an alpha, and this plugin
+> **Leaflet 2 support is provisional.** Leaflet 2.0 is still in beta, and this plugin
 > overrides several of Leaflet's internal overlay methods (`_initImage`, `_reset`,
 > `_animateZoom`). Those carry no compatibility guarantee across a major that has not
-> stabilised yet. TypeScript users should also note that `@types/leaflet` has no 2.x release,
-> and Leaflet 2 ships no type declarations of its own.
+> stabilised yet: 2.0.0-beta.1 already removed `extend()` and wrapped overlays in a new
+> element, and releases of this plugin up to 1.1.1 throw on load with any 2.0 beta.
+> It is tested against 2.0.0-alpha.1 and 2.0.0-beta.6.
+>
+> TypeScript: from 2.0.0-beta.1 Leaflet ships its own type declarations, which this
+> plugin's declarations build on. The 2.0 alphas ship none, and `@types/leaflet` covers
+> only 1.x.
 
 ### Generating a demo video
 
