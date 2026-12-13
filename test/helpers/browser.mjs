@@ -149,6 +149,93 @@ export function cornerErrors(page, { layer = '__layer', corners = '__corners' } 
 }
 
 /**
+ * Start an animated zoom by `delta` levels, freeze it part-way, and measure how
+ * far each of the video's corners is from where the map is drawing that corner
+ * at that moment.
+ *
+ * The reference is a zero-size L.Marker at each corner's LatLng: Leaflet
+ * animates markers itself, in the same transition as the video, so at any
+ * instant a marker is where that point of the map is. Freezing goes through the
+ * Web Animations API - every running animation is paused and set to `fraction`
+ * of its duration - so the result does not depend on frame timing.
+ *
+ * Everything is read in one task, right after Leaflet starts the transition:
+ * Leaflet ends the zoom on a 250ms timer whether or not the transitions are
+ * paused, and that redraws the video at the final zoom. The animations are
+ * then resumed and this waits for zoomend.
+ *
+ * Runs in the page. `layer` and `corners` name window globals.
+ */
+export function zoomDrift(page, { delta, fraction = 0.5, layer = '__layer', corners = '__corners' }) {
+    return page.evaluate(async ({ delta, fraction, layer: layerName, corners: cornersName }) => {
+        const map = window.__map, video = window[layerName].getElement(), corners = window[cornersName];
+        const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+
+        const markers = order.map((k) => new L.Marker(corners[k], {
+            icon: new L.DivIcon({ iconSize: [0, 0], iconAnchor: [0, 0], className: '' }),
+            interactive: false,
+        }).addTo(map));
+        const markerCorners = () => markers.map((m) => {
+            const r = m.getElement().getBoundingClientRect();
+            return { x: r.left, y: r.top };
+        });
+        const videoCorners = () => {
+            const matrix = new DOMMatrix(getComputedStyle(video).transform);
+            const pane = video.parentElement.getBoundingClientRect();
+            const w = parseFloat(video.style.width), h = parseFloat(video.style.height);
+            return [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => {
+                const p = matrix.transformPoint(new DOMPoint(x, y));
+                return { x: p.x / p.w + pane.left, y: p.y / p.w + pane.top };
+            });
+        };
+
+        // A transition needs a computed style to start from, and a marker that
+        // has never been styled jumps straight to its end. Reading the layout
+        // styles them, and two frames let the page settle.
+        const start = markerCorners();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+        const fromZoom = map.getZoom();
+        const frozen = await new Promise((resolve, reject) => {
+            // Leaflet starts the zoom in an animation frame, setting each layer's
+            // end transform in its zoomanim handler. The microtask runs once
+            // every handler has.
+            map.once('zoomanim', () => queueMicrotask(() => {
+                try {
+                    // getAnimations() flushes styles, which creates the transitions.
+                    const animations = document.getAnimations();
+                    animations.forEach((a) => a.pause());
+                    animations.forEach((a) => { a.currentTime = a.effect.getComputedTiming().duration * fraction; });
+
+                    const targets = animations.map((a) => a.effect.target);
+                    const drawn = videoCorners(), expected = markerCorners();
+                    resolve({
+                        animated: {
+                            video: targets.includes(video),
+                            markers: markers.filter((m) => targets.includes(m.getElement())).length,
+                        },
+                        drift: order.map((_, i) => Math.hypot(drawn[i].x - expected[i].x, drawn[i].y - expected[i].y)),
+                        markerTravel: Math.max(...expected.map((p, i) => Math.hypot(p.x - start[i].x, p.y - start[i].y))),
+                    });
+                    animations.forEach((a) => a.play());
+                } catch (error) {
+                    reject(error);
+                }
+            }));
+            map.setZoom(fromZoom + delta, { animate: true });
+        });
+
+        // Registered well before Leaflet's 250ms timer ends the zoom.
+        await new Promise((resolve, reject) => {
+            map.once('zoomend', resolve);
+            setTimeout(() => reject(new Error('zoomend did not fire')), 5000);
+        });
+        markers.forEach((m) => m.remove());
+        return { ...frozen, zoom: [fromZoom, map.getZoom()] };
+    }, { delta, fraction, layer, corners });
+}
+
+/**
  * Whether a layer's video can actually be seen, judged by what the browser
  * paints and hit-tests rather than by any one implementation's DOM:
  *

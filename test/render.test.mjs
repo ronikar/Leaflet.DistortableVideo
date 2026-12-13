@@ -17,7 +17,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    BUILDS, TOLERANCE, useBrowser, isVersion, cornerErrors, probeVisibility,
+    BUILDS, TOLERANCE, useBrowser, isVersion, cornerErrors, probeVisibility, zoomDrift,
 } from './helpers/browser.mjs';
 
 const browser = useBrowser();
@@ -111,6 +111,38 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
             assert.deepEqual(await page.evaluate(() => window.__errors), []);
         } finally { await context.close(); }
     });
+
+    // 1.2.0 and earlier wrote a fresh matrix3d for the end of the zoom, and the
+    // transition interpolated between the two perspective matrices, which does
+    // not follow the map: half-way through zooming in, this trapezoid's corners
+    // were hundreds of pixels from the ground they belong on, on every build and
+    // in every browser. The test above passes regardless, because a quad that
+    // is nearly a parallelogram drifts only ~10px and it checks widths alone.
+    for (const [direction, delta] of [['in', 1], ['out', -1]]) {
+        test(`the video stays on its corners half-way through zooming ${direction}`, async (t) => {
+            if (browser.unavailable) return t.skip(browser.unavailable);
+            const { context, page } = await open(build, 'shape=trapezoid');
+            try {
+                const result = await zoomDrift(page, { delta, fraction: 0.5 });
+
+                assert.deepEqual(result.animated, { video: true, markers: 4 },
+                    'precondition: the video and the four reference markers were all mid-transition');
+                assert.ok(result.markerTravel > 20,
+                    `precondition: the frozen frame is part-way through a zoom (markers moved ${result.markerTravel.toFixed(1)}px)`);
+                assert.equal(result.zoom[1], result.zoom[0] + delta, 'precondition: the zoom completed');
+
+                const worst = Math.max(...result.drift);
+                assert.ok(worst <= TOLERANCE,
+                    `mid-zoom the video's corners are ${result.drift.map((d) => d.toFixed(1)).join(', ')}px `
+                    + `from where the map draws them (max ${TOLERANCE})`);
+
+                for (const [i, error] of (await cornerErrors(page)).entries()) {
+                    assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out once the zoom ends`);
+                }
+                assert.deepEqual(await page.evaluate(() => window.__errors), []);
+            } finally { await context.close(); }
+        });
+    }
 
     test('a general quad lands on its four corners', async (t) => {
         if (browser.unavailable) return t.skip(browser.unavailable);

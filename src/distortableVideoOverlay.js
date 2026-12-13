@@ -69,26 +69,47 @@ const overlayMethods = {
         this._image.style.width = size.x + 'px';
         this._image.style.height = size.y + 'px';
 
-        this._projectVideoOnMap(origin, (point) => {
+        const target = _getTargetCorners(this._corners, (point) => {
             const { x, y } = this._map.latLngToLayerPoint(point);
             return { x: Math.round(x), y: Math.round(y) };
         });
+
+        this._projection = this._projectVideoOnMap(origin, target);
+        // The rounded point topLeft is drawn on. _animateZoom() scales the
+        // drawing from it, so that corner ends the zoom exactly where Leaflet
+        // puts it; scaling from the unrounded point would leave it up to 0.7px
+        // times the zoom scale off.
+        this._zoomAnchor = target.topLeft;
+
+        // An identity translate and scale in front of the projection, so that
+        // the transform _animateZoom writes has the same list of functions.
+        setTransform(this._image, _zoomTransform({ x: 0, y: 0 }, 1, this._projection));
     },
 
+    // A zoom moves every layer point the same way: it scales by s and shifts,
+    // new = s * old + offset, as it does for Leaflet's own tiles and markers.
+    // So the projection itself stays as it is and only gains a scale and a
+    // translate in front, which the zoom transition interpolates one function
+    // at a time, in step with the map. Writing a new matrix3d here instead made
+    // the browser interpolate between two perspective matrices, a path that
+    // leaves the map's: a near-rectangle drifted ~10px off its corners
+    // mid-zoom, and a trapezoid hundreds of pixels, briefly a sliver.
     _animateZoom: function (e) {
-        const { zoom, center } = e;
-        const origin = this._originRect();
-        if (!origin) return;
+        // Nothing drawn yet, or the container is hidden: _reset() kept the last
+        // good transform, and there is nothing to scale.
+        if (!this._projection || !this._originRect()) return;
 
-        this._projectVideoOnMap(origin, (point) => {
-            const { x, y } = this._map._latLngToNewLayerPoint(point, zoom, center);
-            return { x: Math.round(x), y: Math.round(y) };
-        });
+        const scale = this._map.getZoomScale(e.zoom);
+        const from = this._zoomAnchor;
+        const to = this._map._latLngToNewLayerPoint(this._corners.topLeft, e.zoom, e.center);
+        const offset = { x: to.x - scale * from.x, y: to.y - scale * from.y };
+
+        setTransform(this._image, _zoomTransform(offset, scale, this._projection));
     },
 
-    _projectVideoOnMap: function (origin, pixelicPositionProvider) {
-        const target = _getTargetCorners(this._corners, pixelicPositionProvider);
-
+    // The transform that puts the video on `target`, the corners in layer
+    // pixels, as a CSS transform list.
+    _projectVideoOnMap: function (origin, target) {
         // areSomeCornersEqual only catches coincident corners. A quad can also
         // collapse with all four distinct - three of them collinear - which the
         // projective solver reports by returning null.
@@ -96,7 +117,7 @@ const overlayMethods = {
             ? null
             : this._projectWithProjectiveMatrix(origin, target);
 
-        setTransform(this._image, projective || this._projectAsRectangle(origin, target));
+        return projective || this._projectAsRectangle(origin, target);
     },
 
     _projectWithProjectiveMatrix: function (origin, target) {
@@ -235,6 +256,16 @@ function defineAsClass() {
     });
 
     return DistortableVideoOverlay;
+}
+
+// Both _reset() and _animateZoom() write this shape. A CSS transition
+// interpolates two transform lists function by function only when their
+// functions pair up by type, and two equal matrix3d() stay put. Any other pair
+// of lists, like two different matrix3d(), is decomposed into perspective,
+// rotation, skew and scale, and those do not move the corners in step with the
+// map.
+function _zoomTransform(offset, scale, projection) {
+    return `${getTranslate3dCssValue(offset.x, offset.y)} scale(${scale}) ${projection}`;
 }
 
 function _getTargetCorners(geographicCorners, pixelicPositionProvider) {
