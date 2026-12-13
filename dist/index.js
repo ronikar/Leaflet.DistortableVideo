@@ -154,13 +154,9 @@
         return `translate3d(${tx}px, ${ty}px, ${tz}px)`;
     }
 
-    const DistortableVideoOverlay = L.VideoOverlay.extend({
-        initialize: function (element, bounds, options) {
-            this._url = element;
-            this._setCorners(bounds);
-            L.Util.setOptions(this, options);
-        },
-
+    // Every method except construction. Both class definitions at the bottom of the
+    // file use them unchanged.
+    const overlayMethods = {
         setBounds: function (bounds) {
             return this.setCorners(this._boundsToCorners(bounds));
         },
@@ -325,7 +321,71 @@
             const [topLeft, topRight, bottomRight, bottomLeft] = value;
             return !!topLeft && !!topRight && !!bottomRight && !!bottomLeft;
         }
-    });
+    };
+
+    // Leaflet 2.0.0-beta.1 removed Class.extend() and initialize(), so the class is
+    // defined by whichever mechanism the loaded Leaflet has. This checks for the
+    // feature, not for a version string: the 2.0 alphas still have extend(), and
+    // their constructor still calls initialize().
+    const DistortableVideoOverlay = typeof L.VideoOverlay.extend === 'function'
+        ? defineWithExtend()
+        : defineAsClass();
+
+    // Leaflet 1.x and the 2.0 alphas: the same extend() call this plugin has always
+    // made, so the class keeps everything a Leaflet class has there - extend(),
+    // include(), mergeOptions(), addInitHook(), its own options and init hooks.
+    function defineWithExtend() {
+        return L.VideoOverlay.extend(Object.assign({
+            initialize: function (element, bounds, options) {
+                this._url = element;
+                this._setCorners(bounds);
+                L.Util.setOptions(this, options);
+            }
+        }, overlayMethods));
+    }
+
+    // Leaflet 2.0 beta and later: a native class. A class with an initialize()
+    // method throws there, and so does calling extend().
+    function defineAsClass() {
+        const DistortableVideoOverlay = class DistortableVideoOverlay extends L.VideoOverlay {
+            constructor(element, bounds, options) {
+                // ImageOverlay's constructor turns its bounds argument into a
+                // LatLngBounds, and a corners object is not one, so pass nothing
+                // and set the corners afterwards. It still sets _url and options.
+                super(element, undefined, options);
+                this._setCorners(bounds);
+
+                // Run hooks added with addInitHook() now, once the corners are set,
+                // as they are on 1.x. Without this they run before this constructor.
+                this.callInitHooks();
+            }
+        };
+        // `static initHooks = true` in the class body would need ES2022.
+        DistortableVideoOverlay.initHooks = true;
+
+        DistortableVideoOverlay.include(overlayMethods);
+        DistortableVideoOverlay.include({
+            // ImageOverlay now wraps the element in a div with overflow:hidden,
+            // which only its own _reset() sizes. This class replaces _reset(), so
+            // the div stays 0x0 and hides the whole video. The video is placed
+            // relative to the pane origin, as on 1.x, so the div must not clip.
+            onAdd: function (map) {
+                L.VideoOverlay.prototype.onAdd.call(this, map);
+                this._clip.style.overflow = 'visible';
+            },
+
+            // leaflet-zoom-animated moved from the video to that div, and only
+            // elements with this class get the zoom transition. _animateZoom()
+            // transforms the video, so without it the video snaps to the end of
+            // the zoom instead of easing with the map.
+            _initImage: function () {
+                overlayMethods._initImage.call(this);
+                if (this._zoomAnimated) this._image.classList.add('leaflet-zoom-animated');
+            }
+        });
+
+        return DistortableVideoOverlay;
+    }
 
     function _getTargetCorners(geographicCorners, pixelicPositionProvider) {
         const { topLeft, topRight, bottomLeft, bottomRight } = geographicCorners;
