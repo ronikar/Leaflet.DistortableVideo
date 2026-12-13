@@ -43,6 +43,24 @@ jobs:
 
       - run: npm ci
 
+      # The tests below load the committed dist/, but pack and publish rebuild it
+      # through prepack, so without this the tarball holds a build no test ran
+      # against: a src/ change committed without its rebuild passed the suite and
+      # packed with the change in. Building first and requiring an unchanged tree
+      # makes the tested bytes and the shipped bytes the same, and keeps the
+      # tarball matching its tag.
+      - run: npm run build
+
+      # git status, not git diff: git diff ignores untracked files, and a new file
+      # under dist/ would ship (files: ["dist"]) without being in the tag.
+      - name: The tree is clean after a build
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::A clean build changes the tree, so the committed dist/ is not what would ship - run 'npm run build', commit the result and tag that commit"
+            git status --short
+            exit 1
+          fi
+
       # Nothing stopped a regressed build from shipping before this: the workflow
       # can be dispatched against any ref, so "CI was green on master" was not a
       # guarantee about the commit being published. The suite drives a real

@@ -30,11 +30,15 @@ jobs:
       # check the repo has been missing: it catches a stale dist, and it catches
       # line-ending drift between a contributor's checkout and this runner -
       # both of which have shipped to npm before now.
+      #
+      # git status rather than git diff, which ignores untracked files: a build
+      # that starts emitting a new file under dist/ would otherwise pass here and
+      # then ship in the tarball without being committed.
       - name: dist matches a clean build
         run: |
-          if ! git diff --quiet; then
+          if [ -n "$(git status --porcelain)" ]; then
             echo "::error::dist/ differs from a clean build - run 'npm run build' and commit the result"
-            git --no-pager diff --stat
+            git status --short
             exit 1
           fi
 
