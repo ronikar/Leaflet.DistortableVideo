@@ -1,5 +1,17 @@
 # Leaflet.DistortableVideo
-Enable to distort videos on Leaflet maps. Leaflet.DistortableVideo allows for perspective distortions of images, client-side, using CSS3 transformations in the DOM.
+A Leaflet plugin that places a video on the map by its **four corners**.
+
+Leaflet's own `L.VideoOverlay` can only stretch a video over a north-up rectangle.
+`L.DistortableVideoOverlay` takes any four corners and warps the video in perspective to
+fit them, so rotated, skewed or obliquely filmed footage (drone flights, satellite
+time-lapses, fixed cameras) lines up with the map where it was recorded. The warp is a
+single CSS 3D transform, so the video keeps playing smoothly while the map pans and zooms.
+
+* Corners as named points, a clockwise array, or a plain `LatLngBounds`
+* Works with Leaflet 1 and Leaflet 2 (2.0 alpha and beta) from the same build
+* No dependencies besides Leaflet; TypeScript declarations included
+
+See the [changelog](CHANGELOG.md) for what each release changed.
 
 ## Demo
 **https://ronikar.github.io/Leaflet.DistortableVideo/examples/**
@@ -13,7 +25,7 @@ Enable to distort videos on Leaflet maps. Leaflet.DistortableVideo allows for pe
 | [`leaflet2.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/leaflet2.html) | 2.0.0-beta.6 | Side by side against stock `L.VideoOverlay` |
 
 ## Requirements
-### Dependancies
+### Dependencies
 * Leaflet 1.x or 2.x — the same build supports both, see [Leaflet 2](#leaflet-2)
 
 ### Browser Compatibility
