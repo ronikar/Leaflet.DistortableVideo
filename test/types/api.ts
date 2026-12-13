@@ -13,6 +13,7 @@ import * as L from 'leaflet';
 import defaultExport, {
     DistortableVideoOverlay,
     distortableVideoOverlay,
+    DistortableVideoOverlayOptions,
     GeographicalCorners,
     ClockwiseCorners,
 } from 'leaflet-distortable-video';
@@ -41,12 +42,30 @@ const fromArrayOfSources = distortableVideoOverlay(['a.mp4', 'a.webm'], corners)
 const fromElement = distortableVideoOverlay(document.createElement('video'), corners);
 
 const constructed = new DistortableVideoOverlay('a.mp4', corners);
+
+// Still accepted, so code that has it keeps compiling. It is marked
+// @deprecated, which editors show; tsc does not report that.
 const viaDefault = defaultExport('a.mp4', corners);
+
+// An `as const` tuple is readonly. The plugin never writes to the array, so
+// that is accepted wherever four corners are, while ClockwiseCorners itself
+// stays a mutable tuple for code that assigns into one.
+const asConst = [L.latLng(30.6, -129), L.latLng(32, -100), L.latLng(13, -97), L.latLng(13, -130)] as const;
+const fromAsConst: DistortableVideoOverlay = distortableVideoOverlay('a.mp4', asConst);
+const constructedAsConst = new DistortableVideoOverlay('a.mp4', asConst);
+const mutable: ClockwiseCorners = [...clockwise];
+mutable[0] = L.latLng(31, -129);
+
+// The options type is L.VideoOverlayOptions under the plugin's own name.
+const options: DistortableVideoOverlayOptions = { autoplay: true, muted: true, opacity: 0.8, keepAspectRatio: true };
+const withNamedOptions = new DistortableVideoOverlay('a.mp4', corners, options);
+const stockOptions: L.VideoOverlayOptions = options;
 
 // --- the package's own methods -----------------------------------------------
 
 const chainedCorners: DistortableVideoOverlay = fromCorners.setCorners(corners);
 const chainedClockwise: DistortableVideoOverlay = fromCorners.setCorners(clockwise);
+const chainedAsConst: DistortableVideoOverlay = fromCorners.setCorners(asConst);
 const chainedBounds: DistortableVideoOverlay = fromCorners.setBounds([[32, -130], [13, -100]]);
 
 // New in 1.1.0. Must come back as corners, not as a LatLngBounds.
@@ -71,6 +90,15 @@ const viaL: DistortableVideoOverlay = L.distortableVideoOverlay('a.mp4', corners
 // It was missing from the augmentation, so this was a TS2339.
 const viaLClass: DistortableVideoOverlay = new L.DistortableVideoOverlay('a.mp4', corners);
 
+// And it names the instance type, as L.VideoOverlay does. This was a TS2724.
+const typedViaL: L.DistortableVideoOverlay = viaLClass;
+const typedFromExport: L.DistortableVideoOverlay = constructed;
+const asVideoOverlay: L.VideoOverlay = typedViaL;
+class ViaLSubclass extends L.DistortableVideoOverlay {
+    extra(): L.DistortableVideoOverlay { return this.setCorners(corners); }
+}
+const isOne: boolean = (fromCorners as L.Layer) instanceof L.DistortableVideoOverlay;
+
 // --- calls that must stay rejected -------------------------------------------
 // If any of these stops erroring the declarations have gone slack, and tsc fails
 // the build on the unused directive.
@@ -87,8 +115,17 @@ distortableVideoOverlay('a.mp4', { topLeft: 1, topRight: 2, bottomRight: 3, bott
 // @ts-expect-error - ClockwiseCorners is exactly four
 const tooFew: ClockwiseCorners = [L.latLng(1, 2), L.latLng(1, 2), L.latLng(1, 2)];
 
+// @ts-expect-error - a readonly tuple is accepted as input, but is not a ClockwiseCorners
+const notMutable: ClockwiseCorners = asConst;
+
+// @ts-expect-error - getCorners() returns named corners, not a tuple
+const notATuple: ClockwiseCorners = fromCorners.getCorners();
+
 // @ts-expect-error - getCorners takes no arguments
 fromCorners.getCorners('nope');
 
 // @ts-expect-error - not a real option
 distortableVideoOverlay('a.mp4', corners, { notAnOption: true });
+
+// @ts-expect-error - nor through the options type
+const badOptions: DistortableVideoOverlayOptions = { notAnOption: true };
