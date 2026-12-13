@@ -422,6 +422,52 @@ for (const build of BUILDS) describe(`layer api (Leaflet ${build.name})`, () => 
         } finally { await context.close(); }
     });
 
+    // Documented, but nothing passed one before. Leaflet 2.0.0-alpha.1's own
+    // VideoOverlay cannot take an element: its _initImage calls .map() on the
+    // HTMLCollection of <source> children and throws "e.map is not a function".
+    // So a stock VideoOverlay given an element decides whether this build can
+    // take one, and where it cannot the plugin must fail the same way.
+    test('a <video> element works as the source', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const add = (Cls, bounds, name) => {
+                    // Leaflet uses a supplied element as it is: the autoplay,
+                    // loop and muted options only apply to a video it creates.
+                    const video = document.createElement('video');
+                    Object.assign(video, { muted: true, autoplay: true, loop: true, src: window.__videoUrl });
+                    try {
+                        const layer = window[name] = new Cls(video, bounds).addTo(window.__map);
+                        return { usesIt: layer.getElement() === video };
+                    } catch (e) {
+                        return { threw: e.message };
+                    }
+                };
+                return {
+                    stock: add(L.VideoOverlay, window.__bounds, '__stockElement'),
+                    plugin: add(L.DistortableVideoOverlay, window.__corners, '__element'),
+                };
+            });
+
+            if (result.stock.threw) {
+                assert.deepEqual(result.plugin, result.stock, 'the plugin must fail exactly as stock VideoOverlay does');
+                return t.skip(`Leaflet ${build.name}'s own L.VideoOverlay throws on a <video> element: ${result.stock.threw}`);
+            }
+            assert.deepEqual(result.plugin, { usesIt: true }, 'the overlay draws the element it was given');
+
+            await page.waitForFunction(() => window.__element.getElement().readyState >= 2, null, { timeout: 20000 });
+            for (const [i, error] of (await cornerErrors(page, { layer: '__element' })).entries()) {
+                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
+            }
+            const seen = await probeVisibility(page, { layer: '__element' });
+            assert.deepEqual(seen.blockers, []);
+            assert.deepEqual(seen.missed, [], 'the video must be the topmost element inside its quad');
+            assert.ok(seen.playing.advanced, `the video's time must advance: ${JSON.stringify(seen.playing)}`);
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
     test('setBounds and setCorners both keep _bounds a LatLngBounds', async (t) => {
         if (browser.unavailable) return t.skip(browser.unavailable);
         const { context, page } = await open(build, 'shape=corners');
