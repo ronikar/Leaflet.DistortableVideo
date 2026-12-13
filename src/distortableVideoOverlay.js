@@ -4,6 +4,15 @@ import { findProjectiveMatrix } from "./utility/projections";
 import { isCorners, calculateRectangleCorners, getXCoordinates, getYCoordinates, areSomeCornersEqual } from "./utility/corners";
 import { setTransform, setTransformOrigin, projectiveMatrixToCssValue, getScale3dCssValue, getTranslate3dCssValue } from "./utility/css";
 
+// Leaflet 1's LatLng constructor takes only (lat, lng), so new L.LatLng([lat,
+// lng]) throws there, and only its L.latLng() factory accepts every form.
+// Leaflet 2 removed the factory and its constructor accepts them all instead.
+// Both hand back an L.LatLng unchanged, so a LatLng corner keeps its identity.
+// This asks for the factory rather than checking a version.
+const toLatLng = typeof L.latLng === 'function'
+    ? (value) => L.latLng(value)
+    : (value) => new L.LatLng(value);
+
 // Every method except construction. Both class definitions at the bottom of the
 // file use them unchanged.
 const overlayMethods = {
@@ -20,9 +29,9 @@ const overlayMethods = {
         return this;
     },
 
-    // The four corners as given. getBounds() is the axis-aligned hull, which
-    // cannot describe a rotated or distorted quad, so this is the accessor that
-    // round-trips with setCorners().
+    // The four corners, as L.LatLng. getBounds() is the axis-aligned hull,
+    // which cannot describe a rotated or distorted quad, so this is the
+    // accessor that round-trips with setCorners().
     getCorners: function () {
         return this._corners;
     },
@@ -150,8 +159,20 @@ const overlayMethods = {
     // LatLngBounds methods on it - getBounds(), getCenter(), popup placement,
     // map.fitBounds(layer.getBounds()) - all of which threw while this held a
     // plain corners object.
+    //
+    // Each corner is stored as an L.LatLng, in a new object. Corners given as
+    // [lat, lng] or {lat, lng} came back from getCorners() as they were, so
+    // .lat was undefined and .distanceTo() threw, though the types promise
+    // LatLngs. Storing the caller's own object also let a later change to it
+    // move _corners without moving _bounds or redrawing.
     _setCorners: function (value) {
-        const corners = this._getCorners(value);
+        const given = this._getCorners(value);
+        const corners = {
+            topLeft: toLatLng(given.topLeft),
+            topRight: toLatLng(given.topRight),
+            bottomRight: toLatLng(given.bottomRight),
+            bottomLeft: toLatLng(given.bottomLeft)
+        };
 
         this._corners = corners;
         this._bounds = new L.LatLngBounds([

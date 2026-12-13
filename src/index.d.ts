@@ -21,7 +21,7 @@ export class DistortableVideoOverlay extends L.VideoOverlay {
     constructor(video: VideoSource, bounds: VideoBounds, options?: L.VideoOverlayOptions);
     setBounds(bounds: L.LatLngBoundsExpression): this;
     setCorners(corners: GeographicalCorners | ClockwiseCorners): this;
-    /** The four corners as given. getBounds() is their axis-aligned hull. */
+    /** The four corners, each an L.LatLng, in a new object. getBounds() is their axis-aligned hull. */
     getCorners(): GeographicalCorners;
 }
 

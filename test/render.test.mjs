@@ -313,6 +313,115 @@ for (const build of BUILDS) describe(`layer api (Leaflet ${build.name})`, () => 
         } finally { await context.close(); }
     });
 
+    // 1.2.0 stored the corners as it was given them, so corners passed as
+    // [lat, lng] or {lat, lng} - which the types accept - came back from
+    // getCorners() without .lat or .distanceTo(), though the types promise
+    // LatLngs. It also kept the caller's own object, so changing that object
+    // afterwards changed getCorners() without moving the video.
+    test('getCorners returns LatLngs whatever form the corners were given in', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+                const expected = order.map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
+                const inputs = {
+                    'array of [lat, lng]': {
+                        make: () => expected.map(([lat, lng]) => [lat, lng]),
+                        mutate: (given) => { given[0][0] = 0; given[1] = [0, 0]; },
+                    },
+                    'array of {lat, lng}': {
+                        make: () => expected.map(([lat, lng]) => ({ lat, lng })),
+                        mutate: (given) => { given[0].lat = 0; given[1] = { lat: 0, lng: 0 }; },
+                    },
+                    'named corners of [lat, lng]': {
+                        make: () => Object.fromEntries(order.map((k, i) => [k, [...expected[i]]])),
+                        mutate: (given) => { given.topLeft[0] = 0; given.topRight = [0, 0]; },
+                    },
+                };
+
+                const out = {};
+                for (const [name, { make, mutate }] of Object.entries(inputs)) {
+                    const read = (layer) => {
+                        const corners = layer.getCorners();
+                        return {
+                            latLngs: order.every((k) => corners[k] instanceof L.LatLng),
+                            values: order.map((k) => [corners[k].lat, corners[k].lng]),
+                            distance: (() => {
+                                try { return corners.topLeft.distanceTo(corners.bottomRight); } catch (e) { return e.message; }
+                            })(),
+                        };
+                    };
+                    const given = make();
+                    const layer = new L.DistortableVideoOverlay(window.__videoUrl, given, { autoplay: false });
+                    const constructed = read(layer);
+                    mutate(given);
+                    const afterMutation = read(layer).values;
+
+                    const viaSetCorners = new L.DistortableVideoOverlay(window.__videoUrl, window.__bounds, { autoplay: false });
+                    viaSetCorners.setCorners(make());
+                    out[name] = { constructed, afterMutation, setCorners: read(viaSetCorners) };
+                }
+                return {
+                    expected, out,
+                    distance: window.__corners.topLeft.distanceTo(window.__corners.bottomRight),
+                };
+            });
+
+            const want = { latLngs: true, values: result.expected, distance: result.distance };
+            for (const [name, got] of Object.entries(result.out)) {
+                assert.deepEqual(got.constructed, want, `${name}: getCorners() after the constructor`);
+                assert.deepEqual(got.setCorners, want, `${name}: getCorners() after setCorners()`);
+                assert.deepEqual(got.afterMutation, result.expected,
+                    `${name}: changing the caller's input afterwards must not change getCorners()`);
+            }
+        } finally { await context.close(); }
+    });
+
+    test('LatLng corners keep their identity, in a corners object of their own', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+                const given = Object.assign({}, window.__corners);
+                const layer = new L.DistortableVideoOverlay(window.__videoUrl, given, { autoplay: false });
+                const corners = layer.getCorners();
+                const identity = order.every((k) => corners[k] === given[k]);
+                const ownObject = corners !== given;
+                given.topLeft = new L.LatLng(0, 0);
+
+                const array = order.map((k) => window.__corners[k]);
+                const fromArray = new L.DistortableVideoOverlay(window.__videoUrl, array, { autoplay: false }).getCorners();
+                return {
+                    identity, ownObject,
+                    unchanged: layer.getCorners().topLeft === window.__corners.topLeft,
+                    arrayIdentity: order.every((k, i) => fromArray[k] === array[i]),
+                };
+            });
+
+            assert.deepEqual(result, { identity: true, ownObject: true, unchanged: true, arrayIdentity: true });
+        } finally { await context.close(); }
+    });
+
+    // Corners given as [lat, lng] still land where LatLng corners do.
+    test('corners given as [lat, lng] land on the same ground', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            await page.evaluate(() => {
+                const tuples = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
+                    .map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
+                window.__tuples = new L.DistortableVideoOverlay(window.__videoUrl, tuples, { autoplay: false })
+                    .addTo(window.__map);
+            });
+            for (const [i, error] of (await cornerErrors(page, { layer: '__tuples' })).entries()) {
+                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
+            }
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
     test('setBounds and setCorners both keep _bounds a LatLngBounds', async (t) => {
         if (browser.unavailable) return t.skip(browser.unavailable);
         const { context, page } = await open(build, 'shape=corners');

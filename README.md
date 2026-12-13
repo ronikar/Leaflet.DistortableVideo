@@ -130,8 +130,8 @@ overlay.setCorners(corners);
 
 ### getCorners() and getBounds()
 
-`getCorners()` returns the four corners as given, which is what round-trips with
-`setCorners()`. `getBounds()` is inherited from Leaflet and returns their
+`getCorners()` returns the four corners as `L.LatLng`s, whichever form they were given in,
+which is what round-trips with `setCorners()`. `getBounds()` is inherited from Leaflet and returns their
 axis-aligned `LatLngBounds` - useful for `map.fitBounds(overlay.getBounds())`,
 but it cannot describe a rotated or distorted quad.
 
