@@ -13,6 +13,21 @@ import { serve } from './server.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+// The engine the suites drive: BROWSER=chromium (the default), firefox or
+// webkit, after `npx playwright install <engine>`. CI runs all three, because
+// the plugin's whole output is a matrix3d transform on a <video>, which is where
+// engines differ. Any other value is an error, in CI or not: falling back to
+// Chromium would let a typo report a Chromium run as a Firefox one.
+//
+// xdg-open and Python's webbrowser read BROWSER too, as a command to open URLs
+// with. A shell that sets it for them gets this error; unset it for npm test.
+const ENGINES = ['chromium', 'firefox', 'webkit'];
+export const ENGINE = process.env.BROWSER || 'chromium';
+if (!ENGINES.includes(ENGINE)) {
+    throw new Error(`BROWSER=${ENGINE} is not a browser the tests can drive - use one of ${ENGINES.join(', ')}, `
+        + 'or leave it unset for chromium');
+}
+
 // Every browser suite runs once per entry. `query` selects the vendored build in
 // test/fixtures/overlay.html, and `version` is the L.version it must report, so
 // a build that quietly fails to load or is the wrong file cannot pass as
@@ -31,19 +46,22 @@ export const TOLERANCE = 3; // px
  * use. `unavailable` is set (outside CI) when there is no browser to drive.
  */
 export function useBrowser() {
-    let chromium, browser, server;
+    let browser, server;
     const handle = { unavailable: undefined, load, open };
 
     before(async () => {
         try {
-            ({ chromium } = await import('playwright'));
-            browser = await chromium.launch();
+            const playwright = await import('playwright');
+            browser = await playwright[ENGINE].launch();
         } catch (error) {
-            const why = `playwright unavailable: ${error.message.split('\n')[0]}`;
+            const why = `playwright ${ENGINE} unavailable: ${error.message.split('\n')[0]}`;
             if (process.env.CI) throw new Error(`${why} - refusing to skip the render tests in CI`);
             handle.unavailable = why;
             return;
         }
+        // Named in the output, so a CI log shows which engine and release it
+        // actually ran rather than which one the job asked for.
+        console.log(`browser: ${browser.browserType().name()} ${browser.version()}`);
         server = await serve(root);
     });
 

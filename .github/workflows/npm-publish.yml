@@ -121,9 +121,20 @@ jobs:
       # guarantee about the commit being published. The suite drives a real
       # browser and covers both Leaflet majors, and it runs on a dry run too, so
       # a dry run now actually validates something.
+      #
+      # Chromium only, by choice. CI runs the suite in Chromium, Firefox and
+      # WebKit on every push to master, the "Publish x.y.z" commit included, so
+      # this run is a last check on the bytes being shipped rather than the
+      # cross-engine one. Each extra engine would add its system packages and
+      # its own chance of a flaky failure to the release path, for coverage CI
+      # already gives that commit.
       - run: npx playwright install --with-deps chromium
 
+      # Named rather than left to the default, so the engine this job installed
+      # is the one the suite launches whatever the runner image sets.
       - run: npm test
+        env:
+          BROWSER: chromium
 
       # package.json has a prepack hook, so pack and publish both build first.
       # The previous version of this workflow had a separate build job whose
