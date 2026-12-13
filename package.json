@@ -1,7 +1,7 @@
 {
   "name": "leaflet-distortable-video",
   "version": "1.2.0",
-  "description": "Pin a video to any four corners on a Leaflet map, distorted in perspective to fit.",
+  "description": "Leaflet plugin that places a video on the map by any four corners, warped in perspective to fit: rotated, skewed or drone footage. Leaflet 1 and 2.",
   "main": "dist/index.js",
   "types": "src/index.d.ts",
   "files": [
@@ -23,8 +23,15 @@
   },
   "keywords": [
     "leaflet",
+    "leaflet-plugin",
     "video",
-    "maps"
+    "video-overlay",
+    "maps",
+    "perspective",
+    "distort",
+    "corners",
+    "georeference",
+    "drone"
   ],
   "author": "Roni Karilkar",
   "license": "MIT",
