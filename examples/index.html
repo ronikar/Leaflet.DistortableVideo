@@ -21,8 +21,8 @@
             --v1-ink: #26694a;
             --v2-bg: #e7edf7;
             --v2-ink: #1e5099;
-            --alpha-bg: #f6ecd8;
-            --alpha-ink: #7a5713;
+            --prerelease-bg: #f6ecd8;
+            --prerelease-ink: #7a5713;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -39,8 +39,8 @@
                 --v1-ink: #7fd0a2;
                 --v2-bg: #1a2b45;
                 --v2-ink: #8dbcf5;
-                --alpha-bg: #3a2f16;
-                --alpha-ink: #e0bc6a;
+                --prerelease-bg: #3a2f16;
+                --prerelease-ink: #e0bc6a;
             }
         }
 
@@ -123,7 +123,7 @@
 
         .badge.v1 { background: var(--v1-bg); color: var(--v1-ink); }
         .badge.v2 { background: var(--v2-bg); color: var(--v2-ink); }
-        .badge.alpha { background: var(--alpha-bg); color: var(--alpha-ink); }
+        .badge.prerelease { background: var(--prerelease-bg); color: var(--prerelease-ink); }
 
         .sec-note {
             margin: 0 0 18px;
@@ -300,8 +300,8 @@
         <section aria-labelledby="lf2">
             <div class="sec-head">
                 <h2 id="lf2">Leaflet 2</h2>
-                <span class="badge v2">2.0.0-alpha.1</span>
-                <span class="badge alpha">alpha</span>
+                <span class="badge v2">2.0.0-beta.6</span>
+                <span class="badge prerelease">beta</span>
             </div>
             <p class="sec-note">Leaflet 2 replaced the factories with constructors (<code>new L.Map</code>) and made
                 the ES module the default entry point, so a script-tag page loads
@@ -329,8 +329,9 @@
         </section>
 
         <footer>
-            <p>Leaflet 2 is still an alpha release. The plugin works with it today, but it overrides several of
-                Leaflet's internal overlay methods, so treat 2.x support as provisional until Leaflet 2 stabilises.</p>
+            <p>Leaflet 2 is still in beta. The plugin works with the 2.0 alphas and betas today, but it overrides
+                several of Leaflet's internal overlay methods, so treat 2.x support as provisional until Leaflet 2.0
+                is final.</p>
             <p>These pages have no network dependencies &mdash; Leaflet and both clips are vendored, and a static
                 Blue Marble image sits below the tile layer so the demos still work with no connection. Online the
                 tiles cover it.</p>
