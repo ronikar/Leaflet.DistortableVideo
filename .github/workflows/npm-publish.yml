@@ -22,11 +22,11 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           registry-url: https://registry.npmjs.org/
           cache: npm
 
@@ -34,10 +34,23 @@ jobs:
       # npmjs.com - no token, nothing to expire, and it is exempt from the
       # account's "2FA on writes" rule that no token could satisfy from CI.
       #
-      # It needs npm 11.5.1+, which no Node ships yet - 22 still bundles npm 10.
-      - run: npm install -g npm@latest
+      # It needs npm 11.5.1+. Every Node 26 bundles that already (26.0.0 shipped
+      # npm 11.12.1), so this step is no longer what makes OIDC work. It stays to
+      # publish with npm 12, the major that published 1.1.1 - the publish path is
+      # only exercised by a real publish, so keep it on the npm known to work.
+      # Pinned to the major: @latest would pick up npm 13 unannounced.
+      - run: npm install -g npm@12
 
       - run: npm ci
+
+      # Nothing stopped a regressed build from shipping before this: the workflow
+      # can be dispatched against any ref, so "CI was green on master" was not a
+      # guarantee about the commit being published. The suite drives a real
+      # browser and covers both Leaflet majors, and it runs on a dry run too, so
+      # a dry run now actually validates something.
+      - run: npx playwright install --with-deps chromium
+
+      - run: npm test
 
       # package.json has a prepack hook, so pack and publish both build first.
       # The previous version of this workflow had a separate build job whose
