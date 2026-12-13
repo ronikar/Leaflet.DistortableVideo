@@ -5,97 +5,118 @@
 // where Leaflet says those coordinates are. That catches a wrong matrix, a
 // dropped update and a NaN without being brittle about formatting.
 //
-// Every test runs against both Leaflet majors from the one build, because that
-// dual support is a promise the package makes and the two differ in ways this
-// code touches - Leaflet 2 dropped the lowercase factories and ships an ES
-// module by default.
+// Every test runs against each Leaflet build in BUILDS (test/helpers/browser.mjs)
+// from the one plugin build, because supporting them all is a promise the
+// package makes and they differ in ways this code touches - Leaflet 2 dropped the
+// lowercase factories and ships an ES module by default, the 2.0 betas dropped
+// extend() and initialize(), and wrap an overlay's image in a clipping box.
 //
-// Skipped when playwright or its browser is missing, so `npm test` still works
-// on a machine that has not run `npx playwright install chromium` - but never in
-// CI, where a silent skip would turn a broken browser into a green build and
-// quietly stop protecting anything.
+// Skipped when playwright or its browser is missing, outside CI only; see
+// test/helpers/browser.mjs.
 
-import { test, before, after, describe } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-import { serve } from './helpers/server.mjs';
+import {
+    BUILDS, TOLERANCE, useBrowser, isVersion, cornerErrors, probeVisibility,
+} from './helpers/browser.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const VIEWPORT = { width: 1000, height: 700 };
-const TOLERANCE = 3; // px
+const browser = useBrowser();
+const { open } = browser;
 
-let chromium, browser, server, unavailable;
-
-before(async () => {
-    try {
-        ({ chromium } = await import('playwright'));
-        browser = await chromium.launch();
-    } catch (error) {
-        const why = `playwright unavailable: ${error.message.split('\n')[0]}`;
-        if (process.env.CI) throw new Error(`${why} - refusing to skip the render tests in CI`);
-        unavailable = why;
-        return;
-    }
-    server = await serve(root);
-});
-
-after(async () => {
-    await browser?.close();
-    await server?.close();
-});
-
-const LEAFLET_MAJORS = ['1', '2'];
-
-async function open(query, major) {
-    const context = await browser.newContext({ viewport: VIEWPORT });
-    const page = await context.newPage();
-    await page.goto(`${server.origin}/test/fixtures/overlay.html?leaflet=${major}&${query}`, { waitUntil: 'load' });
-    await page.waitForFunction(() => window.__ready === true);
-    await page.waitForFunction(() => {
-        const v = document.querySelector('#map video');
-        return v && v.readyState >= 2;
-    }, null, { timeout: 20000 });
-    return { context, page };
-}
-
-/**
- * Map the video element's own corners through its computed transform and return
- * how far each lands from where Leaflet places that coordinate.
- */
-function cornerErrors(page) {
-    return page.evaluate(() => {
-        const video = document.querySelector('#map video');
-        const matrix = new DOMMatrix(getComputedStyle(video).transform);
-        const width = parseFloat(video.style.width);
-        const height = parseFloat(video.style.height);
-
-        const pane = video.parentElement.getBoundingClientRect();
-        const container = window.__map.getContainer().getBoundingClientRect();
-
-        const project = (x, y) => {
-            const p = matrix.transformPoint(new DOMPoint(x, y));
-            const w = p.w || 1;
-            return { x: p.x / w + pane.left, y: p.y / w + pane.top };
-        };
-
-        const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
-        const drawn = [project(0, 0), project(width, 0), project(width, height), project(0, height)];
-
-        return order.map((name, i) => {
-            const expected = window.__map.latLngToContainerPoint(window.__corners[name]);
-            return Math.hypot(drawn[i].x - (container.left + expected.x),
-                              drawn[i].y - (container.top + expected.y));
-        });
-    });
-}
-
-for (const major of LEAFLET_MAJORS) describe(`rendering (Leaflet ${major})`, () => {
-    test('a general quad lands on its four corners', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=corners', major);
+for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => {
+    // Checks the vendored file and the fixture's ?leaflet= switch, not the
+    // plugin, so it passes even when the plugin fails on this build - which keeps
+    // "the plugin is broken here" apart from "the test is not running this build".
+    test(`the fixture loads Leaflet ${build.version}`, async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, version } = await browser.load(build);
         try {
-            const transform = await page.evaluate(() => getComputedStyle(document.querySelector('#map video')).transform);
+            assert.ok(isVersion(version, build.version), `expected L.version ${build.version}, got ${version}`);
+        } finally { await context.close(); }
+    });
+
+    // Measures what the browser shows rather than the transform alone: the
+    // transform can be right while an ancestor clips the video to nothing, which
+    // is what Leaflet 2's clipping box around overlay images does to a video
+    // whose _reset no longer sizes that box. Chrome then pauses the muted
+    // autoplay video too, so this also checks that it keeps playing.
+    test('the video is visible on the map and plays', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
+        try {
+            const result = await probeVisibility(page);
+
+            assert.deepEqual(result.blockers, [], 'nothing between the video and its pane may hide it');
+            assert.deepEqual(result.missed, [], 'the video must be the topmost element inside its quad');
+            assert.ok(result.size[0] > 100 && result.size[1] > 100, `the video is drawn ${result.size.join('x')}`);
+            assert.equal(result.playing.paused, false,
+                `the autoplay video must not be paused: ${JSON.stringify(result.playing)}`);
+            assert.ok(result.playing.advanced, `the video's time must advance: ${JSON.stringify(result.playing)}`);
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
+    // Leaflet eases zoom-animated layers with a CSS transition that applies only
+    // to elements marked leaflet-zoom-animated. If the video is not covered by it,
+    // _animateZoom's transform lands at once: the overlay snaps to the new zoom
+    // while the map is still easing towards it. Judged by the video's drawn box
+    // in each frame, so it holds however the easing is arranged.
+    test('an animated zoom eases the overlay and ends on its corners', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
+        try {
+            const run = await page.evaluate(() => new Promise((resolve) => {
+                const map = window.__map, video = window.__layer.getElement(), container = map.getContainer();
+                const frames = [];
+                let ended = false, after = 0;
+                const sample = () => {
+                    const cs = getComputedStyle(video), r = video.getBoundingClientRect();
+                    frames.push({
+                        // Leaflet 1 puts the class on the map pane, not the container.
+                        animating: container.classList.contains('leaflet-zoom-anim')
+                            || !!container.querySelector('.leaflet-zoom-anim'),
+                        computed: cs.transform, inline: video.style.transform,
+                        transition: `${cs.transitionProperty} ${cs.transitionDuration}`,
+                        width: r.width, height: r.height,
+                    });
+                    if (ended && ++after > 3) return resolve({ frames });
+                    requestAnimationFrame(sample);
+                };
+                map.once('zoomend', () => { ended = true; });
+                setTimeout(() => resolve({ frames, timedOut: true }), 5000);
+                sample();
+                map.setZoom(map.getZoom() + 1, { animate: true });
+            }));
+
+            const { frames } = run;
+            assert.ok(!run.timedOut, 'zoomend must fire');
+            assert.ok(frames.some((f) => f.animating), 'precondition: the map ran an animated zoom');
+
+            const broken = frames.filter((f) => /NaN|Infinity/.test(f.computed + f.inline));
+            assert.deepEqual(broken, [], 'no frame may carry a non-finite transform');
+
+            const start = frames[0].width, end = frames[frames.length - 1].width;
+            assert.ok(end > start * 1.5, `precondition: zooming in grows the overlay (${start} -> ${end})`);
+            const margin = (end - start) * 0.1;
+            const between = frames.filter((f) => f.width > start + margin && f.width < end - margin);
+            const transitions = [...new Set(frames.filter((f) => f.animating).map((f) => f.transition))];
+            assert.ok(between.length > 0,
+                `the overlay must ease between ${Math.round(start)}px and ${Math.round(end)}px wide, not jump; `
+                + `widths seen: ${frames.map((f) => Math.round(f.width)).join(', ')}; `
+                + `video transition while animating: ${transitions.join(' | ')}`);
+
+            for (const [i, error] of (await cornerErrors(page)).entries()) {
+                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out after the animated zoom`);
+            }
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
+    test('a general quad lands on its four corners', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
+        try {
+            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
             assert.doesNotMatch(transform, /NaN|Infinity/, 'transform must be finite');
             assert.notEqual(transform, 'none', 'a transform must be applied');
 
@@ -107,10 +128,10 @@ for (const major of LEAFLET_MAJORS) describe(`rendering (Leaflet ${major})`, () 
     });
 
     test('an axis-aligned box still renders', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=bounds', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=bounds');
         try {
-            const transform = await page.evaluate(() => getComputedStyle(document.querySelector('#map video')).transform);
+            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
             assert.doesNotMatch(transform, /NaN|Infinity/);
             assert.notEqual(transform, 'none');
             assert.deepEqual(await page.evaluate(() => window.__errors), []);
@@ -120,10 +141,10 @@ for (const major of LEAFLET_MAJORS) describe(`rendering (Leaflet ${major})`, () 
     // 1.0.0: getEvents never bound resize, so the first _reset bailed on a 0x0
     // viewport and nothing retried. The video kept no transform and no size.
     test('a map built in a hidden container recovers when shown', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=corners&hidden=1', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners&hidden=1');
         try {
-            assert.equal(await page.evaluate(() => document.querySelector('#map video').style.transform), '',
+            assert.equal(await page.evaluate(() => window.__layer.getElement().style.transform), '',
                 'precondition: nothing is drawn while the container is hidden');
 
             await page.evaluate(() => {
@@ -131,11 +152,11 @@ for (const major of LEAFLET_MAJORS) describe(`rendering (Leaflet ${major})`, () 
                 window.__map.invalidateSize();
             });
             await page.waitForFunction(() => {
-                const t = document.querySelector('#map video').style.transform;
+                const t = window.__layer.getElement().style.transform;
                 return t !== '' && !t.includes('NaN');
             }, null, { timeout: 10000 });
 
-            const transform = await page.evaluate(() => getComputedStyle(document.querySelector('#map video')).transform);
+            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
             assert.notEqual(transform, 'none', 'a transform must be applied once the container has a size');
             assert.doesNotMatch(transform, /NaN|Infinity/);
 
@@ -150,10 +171,10 @@ for (const major of LEAFLET_MAJORS) describe(`rendering (Leaflet ${major})`, () 
     // matrix3d(Infinity, ...), which the browser rejects wholesale - the video lost
     // its transform and painted at viewport size over the top-left of the map.
     test('a collapsed quad falls back instead of emitting a broken matrix', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=degenerate', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=degenerate');
         try {
-            const transform = await page.evaluate(() => getComputedStyle(document.querySelector('#map video')).transform);
+            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
             assert.doesNotMatch(transform, /NaN|Infinity/, 'a degenerate quad must not produce a broken matrix');
             assert.notEqual(transform, 'none', 'the browser must have accepted the transform');
             assert.deepEqual(await page.evaluate(() => window.__errors), []);
@@ -161,16 +182,16 @@ for (const major of LEAFLET_MAJORS) describe(`rendering (Leaflet ${major})`, () 
     });
 
     test('panning and zooming keep the overlay on its corners', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=corners', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
         try {
-            const before = await page.evaluate(() => document.querySelector('#map video').style.transform);
+            const before = await page.evaluate(() => window.__layer.getElement().style.transform);
             await page.evaluate(() => {
                 window.__map.panBy([180, 120], { animate: false });
                 window.__map.setZoom(window.__map.getZoom() + 1, { animate: false });
             });
             await page.waitForFunction(
-                (previous) => document.querySelector('#map video').style.transform !== previous,
+                (previous) => window.__layer.getElement().style.transform !== previous,
                 before, { timeout: 10000 });
 
             for (const [i, error] of (await cornerErrors(page)).entries()) {
@@ -182,10 +203,10 @@ for (const major of LEAFLET_MAJORS) describe(`rendering (Leaflet ${major})`, () 
 
 // _bounds used to hold the plain corners object the projection wants, so every
 // inherited method that expected a LatLngBounds threw on it.
-for (const major of LEAFLET_MAJORS) describe(`layer api (Leaflet ${major})`, () => {
+for (const build of BUILDS) describe(`layer api (Leaflet ${build.name})`, () => {
     test('getBounds returns a real LatLngBounds around the corners', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=corners', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
         try {
             const result = await page.evaluate(() => {
                 const bounds = window.__layer.getBounds();
@@ -204,7 +225,8 @@ for (const major of LEAFLET_MAJORS) describe(`layer api (Leaflet ${major})`, () 
                 };
             });
 
-            assert.ok(result.version.startsWith(major), `fixture must be running Leaflet ${major}, got ${result.version}`);
+            assert.ok(isVersion(result.version, build.version),
+                `fixture must be running Leaflet ${build.version}, got ${result.version}`);
             assert.ok(result.isLatLngBounds, 'getBounds() must return a LatLngBounds');
             for (const edge of ['north', 'south', 'east', 'west']) {
                 assert.equal(result[edge], result.expected[edge], `${edge} edge must hug the corners`);
@@ -213,8 +235,8 @@ for (const major of LEAFLET_MAJORS) describe(`layer api (Leaflet ${major})`, () 
     });
 
     test('the inherited LatLngBounds consumers all work', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=corners', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
         try {
             const failures = await page.evaluate(() => {
                 const layer = window.__layer, map = window.__map, bad = [];
@@ -237,8 +259,8 @@ for (const major of LEAFLET_MAJORS) describe(`layer api (Leaflet ${major})`, () 
     });
 
     test('getCorners round-trips the quad that getBounds cannot express', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=corners', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
         try {
             const result = await page.evaluate(() => {
                 const corners = window.__layer.getCorners();
@@ -260,8 +282,8 @@ for (const major of LEAFLET_MAJORS) describe(`layer api (Leaflet ${major})`, () 
     });
 
     test('setBounds and setCorners both keep _bounds a LatLngBounds', async (t) => {
-        if (unavailable) return t.skip(unavailable);
-        const { context, page } = await open('shape=corners', major);
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
         try {
             const result = await page.evaluate(() => {
                 const layer = window.__layer;
@@ -280,7 +302,7 @@ for (const major of LEAFLET_MAJORS) describe(`layer api (Leaflet ${major})`, () 
                     afterBounds, afterCorners,
                     boundsCentre: [boundsCentre.lat, boundsCentre.lng],
                     north: layer.getBounds().getNorth(),
-                    transform: document.querySelector('#map video').style.transform,
+                    transform: window.__layer.getElement().style.transform,
                 };
             });
 
@@ -289,6 +311,195 @@ for (const major of LEAFLET_MAJORS) describe(`layer api (Leaflet ${major})`, () 
             assert.deepEqual(result.boundsCentre, [20, -110], 'centre of the box passed to setBounds');
             assert.equal(result.north, 33, 'bounds must track the new corners');
             assert.doesNotMatch(result.transform, /NaN|Infinity/);
+        } finally { await context.close(); }
+    });
+
+    // Leaflet 2 moved some of these from the image onto the clipping box it
+    // wraps the image in, so they are judged by what the browser draws.
+    test('constructor options reach the layer and what it draws', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const layer = window.__layer = new L.DistortableVideoOverlay(window.__videoUrl, window.__corners, {
+                    opacity: 0.5, className: 'probe-a probe-b', muted: true, autoplay: true, loop: true,
+                }).addTo(window.__map);
+
+                const video = layer.getElement(), pane = layer.getPane();
+                let drawn = 1;
+                for (let el = video; el && el !== pane; el = el.parentElement) {
+                    drawn *= parseFloat(getComputedStyle(el).opacity);
+                }
+                const { opacity, className, muted, autoplay, loop } = layer.options;
+                return {
+                    options: { opacity, className, muted, autoplay, loop },
+                    classes: [...video.classList], drawn,
+                    element: { muted: video.muted, autoplay: video.autoplay, loop: video.loop },
+                    // Leaflet itself only applies `muted` to the element since 1.7.
+                    leafletMutes: 'muted' in new L.VideoOverlay(window.__videoUrl, window.__bounds).options,
+                };
+            });
+
+            assert.deepEqual(result.options,
+                { opacity: 0.5, className: 'probe-a probe-b', muted: true, autoplay: true, loop: true });
+            assert.ok(result.classes.includes('probe-a') && result.classes.includes('probe-b'),
+                `className must land on the video, which has: ${result.classes.join(' ')}`);
+            assert.ok(Math.abs(result.drawn - 0.5) < 0.01, `the video must be drawn at opacity 0.5, got ${result.drawn}`);
+            assert.equal(result.element.autoplay, true);
+            assert.equal(result.element.loop, true);
+            if (result.leafletMutes) assert.equal(result.element.muted, true, 'the video element must be muted');
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
+    test('setOpacity changes the opacity that is drawn', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
+        try {
+            const result = await page.evaluate(() => {
+                const layer = window.__layer, video = layer.getElement(), pane = layer.getPane();
+                const drawn = () => {
+                    let opacity = 1;
+                    for (let el = video; el && el !== pane; el = el.parentElement) {
+                        opacity *= parseFloat(getComputedStyle(el).opacity);
+                    }
+                    return opacity;
+                };
+                const initial = drawn();
+                const returned = layer.setOpacity(0.4) === layer;
+                const faded = drawn();
+                layer.setOpacity(1);
+                return { initial, faded, restored: drawn(), returned };
+            });
+
+            assert.ok(Math.abs(result.initial - 1) < 0.01, `drawn opaque by default, got ${result.initial}`);
+            assert.ok(Math.abs(result.faded - 0.4) < 0.01, `setOpacity(0.4) must draw at 0.4, got ${result.faded}`);
+            assert.ok(Math.abs(result.restored - 1) < 0.01, `setOpacity(1) must restore, got ${result.restored}`);
+            assert.ok(result.returned, 'setOpacity returns the layer');
+        } finally { await context.close(); }
+    });
+
+    // Stacked against a stock VideoOverlay covering the same ground: which one is
+    // on top at the quad's centre is what bringToFront/bringToBack/setZIndex are
+    // for, and the plugin's video must still be there to be found.
+    //
+    // A stock VideoOverlay rather than an ImageOverlay, because Leaflet 1 stacks
+    // those two differently: ImageOverlay applies its default zIndex of 1 when it
+    // creates the <img>, VideoOverlay's own _initImage never does, so until
+    // setZIndex is called any video - stock or this plugin's - sits under every
+    // image overlay whatever bringToFront does.
+    test('bringToFront, bringToBack and setZIndex restack the visible overlay', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
+        try {
+            const result = await page.evaluate(() => {
+                const map = window.__map, layer = window.__layer, video = layer.getElement();
+                const other = new L.VideoOverlay(window.__videoUrl, window.__bounds, { autoplay: false }).addTo(map);
+                const image = other.getElement();
+
+                const box = map.getContainer().getBoundingClientRect();
+                const quad = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
+                    .map((k) => map.latLngToContainerPoint(window.__corners[k]));
+                const x = box.left + quad.reduce((s, p) => s + p.x, 0) / 4;
+                const y = box.top + quad.reduce((s, p) => s + p.y, 0) / 4;
+
+                // Non-interactive overlays are transparent to elementFromPoint; lift
+                // that for the probe only.
+                const probed = [video, image];
+                const saved = probed.map((el) => el.style.pointerEvents);
+                probed.forEach((el) => { el.style.pointerEvents = 'auto'; });
+                const top = () => {
+                    const hit = document.elementFromPoint(x, y);
+                    if (hit && (hit === video || video.contains(hit))) return 'plugin';
+                    if (hit && (hit === image || image.contains(hit))) return 'other';
+                    return hit ? hit.tagName.toLowerCase() + '.' + hit.className : 'nothing';
+                };
+
+                const steps = [['other added last', top()]];
+                const errors = [];
+                const step = (name, fn) => {
+                    try {
+                        if (fn() !== (name.startsWith('other') ? other : layer)) errors.push(`${name} must return its layer`);
+                    } catch (e) { errors.push(`${name}: ${e.message}`); }
+                    steps.push([name, top()]);
+                };
+                step('plugin.bringToFront()', () => layer.bringToFront());
+                step('plugin.bringToBack()', () => layer.bringToBack());
+                step('plugin.bringToFront()', () => layer.bringToFront());
+                step('plugin.setZIndex(5)', () => layer.setZIndex(5));
+                step('other.setZIndex(10)', () => other.setZIndex(10));
+                step('plugin.setZIndex(20)', () => layer.setZIndex(20));
+
+                probed.forEach((el, i) => { el.style.pointerEvents = saved[i]; });
+                return { steps, errors };
+            });
+
+            assert.deepEqual(result.errors, []);
+            assert.deepEqual(result.steps, [
+                ['other added last', 'other'],
+                ['plugin.bringToFront()', 'plugin'],
+                ['plugin.bringToBack()', 'other'],
+                ['plugin.bringToFront()', 'plugin'],
+                ['plugin.setZIndex(5)', 'plugin'],
+                ['other.setZIndex(10)', 'other'],
+                ['plugin.setZIndex(20)', 'plugin'],
+            ], 'which overlay is on top at the centre of the quad after each call');
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
+    test('an interactive overlay receives clicks on the video', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const centre = await page.evaluate(() => {
+                const map = window.__map;
+                const layer = window.__layer = new L.DistortableVideoOverlay(window.__videoUrl, window.__corners, {
+                    interactive: true, muted: true, autoplay: true, loop: true,
+                }).addTo(map);
+                window.__clicks = [];
+                layer.on('click', (e) => window.__clicks.push(e.target === layer));
+
+                const box = map.getContainer().getBoundingClientRect();
+                const quad = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
+                    .map((k) => map.latLngToContainerPoint(window.__corners[k]));
+                return {
+                    x: box.left + quad.reduce((s, p) => s + p.x, 0) / 4,
+                    y: box.top + quad.reduce((s, p) => s + p.y, 0) / 4,
+                };
+            });
+
+            const hit = await page.evaluate(({ x, y }) => {
+                const el = document.elementFromPoint(x, y), video = window.__layer.getElement();
+                return el === video || video.contains(el) ? 'video' : el && el.tagName.toLowerCase() + '.' + el.className;
+            }, centre);
+            assert.equal(hit, 'video', 'an interactive overlay must be the pointer target inside its quad');
+
+            await page.mouse.click(centre.x, centre.y);
+            await page.waitForFunction(() => window.__clicks.length > 0, null, { timeout: 3000 }).catch(() => { });
+            assert.deepEqual(await page.evaluate(() => window.__clicks), [true], 'one click event, from the layer');
+        } finally { await context.close(); }
+    });
+
+    test('a popup opens on the overlay', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'shape=corners');
+        try {
+            const result = await page.evaluate(() => {
+                const layer = window.__layer;
+                layer.bindPopup('<span id="popup-probe">hello</span>').openPopup();
+                const at = layer.getPopup().getLatLng(), centre = layer.getBounds().getCenter();
+                return {
+                    open: layer.isPopupOpen(),
+                    shown: !!document.getElementById('popup-probe'),
+                    at: [at.lat, at.lng], centre: [centre.lat, centre.lng],
+                };
+            });
+
+            assert.ok(result.open, 'isPopupOpen()');
+            assert.ok(result.shown, 'the popup content is in the page');
+            assert.deepEqual(result.at, result.centre, 'opens at the centre of the overlay');
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
         } finally { await context.close(); }
     });
 });
