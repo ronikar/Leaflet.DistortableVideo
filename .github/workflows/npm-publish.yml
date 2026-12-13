@@ -18,13 +18,16 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: read
-  id-token: write # OIDC, for both trusted publishing and provenance
+# None by default: the job asks for what it needs, so a job added here later
+# does not inherit the right to mint a publish token.
+permissions: {}
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read  # checkout
+      id-token: write # OIDC, for both trusted publishing and provenance
     steps:
       # npm's trusted publisher matches this workflow's file name, not the branch
       # it ran from, and the dispatch form offers every branch that has this file
@@ -43,12 +46,20 @@ jobs:
           # this it fetches all of them (refs/tags/*, annotated tag objects
           # included), still at depth 1.
           fetch-tags: true
+          # Nothing here pushes, so the token is not left in .git/config for the
+          # rest of the job - every package install script included - to read.
+          persist-credentials: false
 
+      # No npm cache in the job that can publish: setup-node's README advises
+      # against caching in privileged workflows, and the cache it restored here
+      # was one the CI workflow had written. npm ci takes seconds without it.
+      # package-manager-cache: false keeps it off even if package.json gains a
+      # packageManager field, which would turn caching on by default.
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org/
-          cache: npm
+          package-manager-cache: false
 
       # npm version tags the release commit, and the tag is how a version on npm
       # maps back to its source. Publishing any other commit under that version

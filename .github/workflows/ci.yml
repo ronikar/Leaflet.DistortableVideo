@@ -13,6 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Nothing here pushes, so the token is not left in .git/config for the
+          # rest of the job - every package install script included - to read.
+          persist-credentials: false
 
       # Same major as the publish workflow: that one rebuilds dist/ via prepack,
       # so verifying the committed dist on a different Node would be checking a
