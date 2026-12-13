@@ -57,3 +57,8 @@ typings/
 # dotenv environment variables file
 .env
 
+
+# A Leaflet 2 release fetched from npm by tools/fetch-leaflet-next.mjs, for the
+# leaflet-next workflow. Tested where it lands, never committed: vendoring a
+# release is a deliberate change with its own line in test/helpers/browser.mjs.
+examples/vendor/leaflet2-next*

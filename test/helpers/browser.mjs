@@ -9,6 +9,7 @@
 import { before, after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { serve } from './server.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -37,6 +38,23 @@ export const BUILDS = [
     { name: '2.0.0-alpha.1', query: 'leaflet=2-alpha', version: '2.0.0-alpha.1' },
     { name: '2.0.0-beta.6', query: 'leaflet=2', version: '2.0.0-beta.6' },
 ];
+
+// LEAFLET_NEXT=<version> adds one build that is not vendored: a Leaflet 2
+// release that tools/fetch-leaflet-next.mjs has downloaded from npm into
+// examples/vendor/leaflet2-next-global.js and leaflet2-next.css (git-ignored),
+// held to that version like the rest. The weekly leaflet-next workflow runs the
+// suites this way, to hear about a Leaflet 2 release that breaks the plugin
+// before users do:
+//
+//   LEAFLET_NEXT=$(node tools/fetch-leaflet-next.mjs) npm test
+const next = process.env.LEAFLET_NEXT;
+if (next) {
+    if (!existsSync(join(root, 'examples', 'vendor', 'leaflet2-next-global.js'))) {
+        throw new Error(`LEAFLET_NEXT=${next}, but examples/vendor/leaflet2-next-global.js is missing - `
+            + `fetch it with: node tools/fetch-leaflet-next.mjs ${next}`);
+    }
+    BUILDS.push({ name: `${next} from npm`, query: 'leaflet=2-next', version: next });
+}
 
 export const VIEWPORT = { width: 1000, height: 700 };
 export const TOLERANCE = 3; // px
