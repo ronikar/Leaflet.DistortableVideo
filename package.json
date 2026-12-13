@@ -1,7 +1,7 @@
 {
   "name": "leaflet-distortable-video",
   "version": "1.2.0",
-  "description": "Enable to distort videos on Leaflet maps.",
+  "description": "Pin a video to any four corners on a Leaflet map, distorted in perspective to fit.",
   "main": "dist/index.js",
   "types": "src/index.d.ts",
   "files": [
