@@ -29,8 +29,8 @@ export type VideoBounds = GeographicalCorners | Readonly<ClockwiseCorners> | L.L
 /**
  * The options L.VideoOverlay takes, unchanged. `keepAspectRatio` has no effect:
  * the video always fills its four corners. Pass `muted: true` for `autoplay` to
- * work in Chrome, which blocks autoplay with sound; L.VideoOverlay defaults to
- * `muted: false`.
+ * work in Chrome, which blocks autoplay unless the video is muted;
+ * L.VideoOverlay defaults to `muted: false`.
  */
 export type DistortableVideoOverlayOptions = L.VideoOverlayOptions;
 
@@ -72,9 +72,10 @@ declare module 'leaflet' {
     /**
      * Set on `L` only by a `<script>` tag, which reads Leaflet's global `L`, or
      * after Leaflet 1's `import L from 'leaflet'`. After `import * as L from
-     * 'leaflet'` it is undefined in a production build, though a dev server can
-     * hide that, and with Leaflet 2's ES module it is always undefined. In a
-     * module, import `distortableVideoOverlay` from 'leaflet-distortable-video'.
+     * 'leaflet'`, Vite and esbuild production builds leave it undefined, though
+     * `vite dev` hides that, and with Leaflet 2's ES module it is always
+     * undefined. In a module, import `distortableVideoOverlay` from
+     * 'leaflet-distortable-video'.
      */
     function distortableVideoOverlay(
         video: VideoSource, bounds: VideoBounds, options?: DistortableVideoOverlayOptions
@@ -83,9 +84,10 @@ declare module 'leaflet' {
     /**
      * Set on `L` only by a `<script>` tag, which reads Leaflet's global `L`, or
      * after Leaflet 1's `import L from 'leaflet'`. After `import * as L from
-     * 'leaflet'` it is undefined in a production build, though a dev server can
-     * hide that, and with Leaflet 2's ES module it is always undefined. In a
-     * module, import `DistortableVideoOverlay` from 'leaflet-distortable-video'.
+     * 'leaflet'`, Vite and esbuild production builds leave it undefined, though
+     * `vite dev` hides that, and with Leaflet 2's ES module it is always
+     * undefined. In a module, import `DistortableVideoOverlay` from
+     * 'leaflet-distortable-video'.
      */
     const DistortableVideoOverlay: OverlayStatic;
     /** The instance type, so `L.DistortableVideoOverlay` works as a type like `L.VideoOverlay`. */
