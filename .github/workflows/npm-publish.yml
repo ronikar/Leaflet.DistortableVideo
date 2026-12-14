@@ -5,7 +5,9 @@ name: Publish to npm
 # checkout that rewrote line endings, so neither matches its own tag.
 #
 # Run it with dry_run left on first - that packs and validates without
-# publishing, so the workflow itself can be tested:
+# publishing, so the workflow itself can be tested. The release's entry has to
+# be in CHANGELOG.md first, as "## x.y.z — Unreleased": npm version dates it
+# (tools/stamp-changelog.mjs) and stops when it is missing.
 #
 #   npm version patch -m "Publish %s" && git push --follow-tags
 #   gh workflow run npm-publish.yml --ref master
