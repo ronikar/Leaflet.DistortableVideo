@@ -282,11 +282,12 @@ const QUAD_WARNINGS = {
     concave: 'it is not convex'
 };
 
-// An array of four points is read as corners, and a shorter one as a box. One
-// of four entries or more with a hole among its first four was read as the box
-// around the points it has, without a word, and it still is: it drew that way
-// before. But the README promises that four points are corners, and a hole
-// there is far likelier a lookup that came back empty than a box.
+// An array of four points is read as corners, and a shorter one as a box. An
+// array of four entries or more with a hole among the first four was read as
+// the box around the points it has, without a word, and it still is, because
+// it drew that way before. But the README promises that four points are
+// corners, and a hole there is far likelier a lookup that came back empty than
+// a box.
 function holeWarning(value) {
     const holes = Array.isArray(value) && value.length >= 4
         ? [0, 1, 2, 3].filter((i) => !value[i])
@@ -385,9 +386,10 @@ const overlayMethods = {
         // The point topLeft is drawn on, which _animateZoom() scales about.
         this._zoomAnchor = target.topLeft;
 
-        // Judged on the points the video is drawn on, not on the degrees: a
-        // map's projection is not linear in latitude, so over a large span a
-        // quad convex in degrees can fold on the map, and the other way round.
+        // Judged on the points the video is drawn on, not on the degrees: Web
+        // Mercator, like most of a map's projections, is not linear in
+        // latitude, so over a large span a quad convex in degrees can fold on
+        // the map, and the other way round.
         // A zoom only scales these points, so the answer holds until the
         // corners or the map's projection change. Warned once each time the
         // corners go wrong, not on every call: an app that drags a corner

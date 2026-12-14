@@ -220,10 +220,9 @@ new DistortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opaci
 ```
 
 The default export is the factory as well, from 1.3.0, in Vite, esbuild, webpack 4 and 5,
-Parcel 2 and Node:
-`import distortableVideoOverlay from 'leaflet-distortable-video'`. Up to 1.2 it was the module
-object instead in Node and whenever the app's `package.json` has `"type": "module"`, as every
-create-vite template does, and calling it threw. It still carries `distortableVideoOverlay`,
+Parcel 2 and Node: `import distortableVideoOverlay from 'leaflet-distortable-video'`. Up to 1.2 it
+was the module object instead in Node and whenever the app's `package.json` has `"type": "module"`,
+as every create-vite template does, and calling it threw. It still carries `distortableVideoOverlay`,
 `DistortableVideoOverlay` and `default`, so code written for the module object keeps working.
 
 Prefer these imports to `L.distortableVideoOverlay` and `L.DistortableVideoOverlay` on an imported
