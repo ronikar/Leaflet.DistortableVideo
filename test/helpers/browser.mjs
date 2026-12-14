@@ -7,6 +7,7 @@
 // into a green build and quietly stop protecting anything.
 
 import { before, after } from 'node:test';
+import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -71,7 +72,7 @@ export const TOLERANCE = 3; // px
  */
 export function useBrowser() {
     let browser, server;
-    const handle = { unavailable: undefined, load, open };
+    const handle = { unavailable: undefined, load, open, withPage };
 
     before(async () => {
         try {
@@ -151,6 +152,22 @@ export function useBrowser() {
         }
     }
 
+    /**
+     * withPage(t, build, query?, options?, fn): skip `t` when there is no
+     * browser, otherwise open() the fixture, run fn(page, context) and close the
+     * context afterwards, whatever happens.
+     */
+    async function withPage(t, ...args) {
+        const fn = args.pop();
+        if (handle.unavailable) return t.skip(handle.unavailable);
+        const { context, page } = await open(...args);
+        try {
+            return await fn(page, context);
+        } finally {
+            await context.close();
+        }
+    }
+
     return handle;
 }
 
@@ -190,6 +207,21 @@ export function cornerErrors(page, { layer = '__layer', corners = '__corners' } 
                               drawn[i].y - (container.top + expected.y));
         });
     }, { layer, corners });
+}
+
+/**
+ * Assert that every corner of a layer's video is within TOLERANCE of where
+ * Leaflet places it. `layer` and `corners` are as for cornerErrors(); `when`
+ * says which check this is in the failure message.
+ */
+export async function assertOnCorners(page, { layer, corners, when } = {}) {
+    const names = {};
+    if (layer) names.layer = layer;
+    if (corners) names.corners = corners;
+    for (const [i, error] of (await cornerErrors(page, names)).entries()) {
+        assert.ok(error <= TOLERANCE, `${layer ? layer + ': ' : ''}corner ${i} is ${error.toFixed(1)}px out`
+            + `${when ? ' ' + when : ''} (max ${TOLERANCE})`);
+    }
 }
 
 /**
