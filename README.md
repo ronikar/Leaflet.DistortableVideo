@@ -29,11 +29,8 @@ for what each release changed. To build, test or run the examples from a checkou
 | [`leaflet2.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/leaflet2.html) | 2.0.0-beta.6 | Side by side against stock `L.VideoOverlay` |
 
 ## Requirements
-* **Leaflet 1.1 or later** (1.1.0 added `L.VideoOverlay`), or **Leaflet 2.0 alpha or beta**. The
-  same build supports both; see [Leaflet 2](#leaflet-2). The tests run on 1.9.4, 2.0.0-alpha.1,
-  2.0.0-beta.1 and 2.0.0-beta.6. Some `L.VideoOverlay` features arrived later in Leaflet 1: a
-  `<video>` element as the source in 1.2, the `className` option in 1.6, `muted` in 1.7 and
-  `playsInline` in 1.8.
+* Leaflet 1.1+ or Leaflet 2.0 alpha/beta (same build; tested on 1.9.4, 2.0.0-alpha.1, -beta.1,
+  -beta.6). See [Leaflet 2](#leaflet-2).
 * A browser that supports CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit)
   and [`matrix3d()`](https://developer.mozilla.org/en-US/docs/Web/CSS/transform-function/matrix3d).
   Every current browser does.
@@ -88,10 +85,6 @@ clip's real footprint, from
 > defaults to `autoplay: true` but `muted: false`, so in Chrome the video stays on its first frame.
 > The `muted` option arrived in Leaflet 1.7. On 1.1 to 1.6, set `overlay.getElement().muted = true`
 > right after `addTo(map)`.
-
-The snippets in this README use `new L.Map(...)` and `new L.LatLng(...)` rather than `L.map(...)` and
-`L.latLng(...)`, because Leaflet 2 removed the lowercase factories and the constructors work on both
-majors. `L.distortableVideoOverlay(...)` is this plugin's own factory and is there on both.
 
 ## Usage
 
@@ -317,7 +310,8 @@ What changes is on the calling side, not in this plugin:
 
 * Leaflet 2 removed the lowercase factories, so `L.map(...)` becomes `new L.Map(...)`,
   `L.latLng(...)` becomes `new L.LatLng(...)`, and so on. The snippets here already use the
-  constructors.
+  constructors, which work on both majors. `L.distortableVideoOverlay(...)` is this plugin's own
+  factory and is there on both.
 * Leaflet 2's package is an ES module. A `<script>` page loads `leaflet-global.js` instead, as
   [shown above](#with-a-script-tag), a page without a bundler maps it with an
   [importmap](#leaflet-2-without-a-bundler), and a bundled app imports Leaflet's classes by name,
@@ -325,15 +319,9 @@ What changes is on the calling side, not in this plugin:
 
 All three forms of `corners` behave the same on both majors.
 
-> **Leaflet 2 support is provisional.** Leaflet 2.0 is still in beta, and this plugin overrides
-> several of Leaflet's internal overlay methods (`_initImage`, `_reset`, `_animateZoom`). Those
-> carry no compatibility guarantee across a major that has not settled yet: 2.0.0-beta.1 removed
-> `extend()`, and 2.0.0-beta.6 wrapped overlays in a new element. Releases of this plugin up to 1.1.1
-> throw on load with any 2.0 beta, and 1.2.0 throws from `addTo()` on 2.0.0-beta.1 to beta.5.
-> It is tested against 2.0.0-alpha.1, 2.0.0-beta.1 and 2.0.0-beta.6.
->
-> On 2.0.0-alpha.1, Leaflet's own `L.VideoOverlay` throws when given a `<video>` element
-> (`e.map is not a function`), and so does this plugin. Pass a URL there, or use a beta.
+> **Leaflet 2 support is provisional** until 2.0 is final, because the plugin overrides internal
+> overlay methods. Use plugin 1.2.1 or later with 2.0 betas. On 2.0.0-alpha.1, pass a URL, not a
+> `<video>` element.
 
 ## TypeScript
 The declarations ship with the package. On Leaflet 1 they build on `@types/leaflet`, which you
