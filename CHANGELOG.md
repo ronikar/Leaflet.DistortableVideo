@@ -8,6 +8,71 @@ Changes are recorded as they land, under a `## <next version> — Unreleased`
 heading. `npm version` puts the release date in its place, and stops a release
 that has no such heading.
 
+## 1.3.0 — 2026-12-14
+
+### Added
+- An ES module build, `dist/index.mjs`, and a minified `dist/index.min.mjs`
+  for CDNs. A page with no bundler that loads Leaflet 2 as an ES module, with
+  an importmap as Leaflet 2's migration guide does, can now load the plugin
+  the same way, and the page has one Leaflet. Up to 1.2 such a page could only
+  add Leaflet's global build for the UMD to read, a second copy of Leaflet:
+  overlays were not instances of the imported `VideoOverlay`, and
+  `map.fitBounds(overlay.getBounds())` threw `r is not iterable`. See "Leaflet
+  2 without a bundler" in the README.
+- `"exports"` and `"module"` in `package.json`, which give each consumer a
+  build: the ES module build to Vite, esbuild and importmaps, and the UMD build
+  to `<script>` tags, `require()`, and to webpack's and Node's `import`, so that
+  an app that both imports and requires the plugin has one plugin class.
+  `"module"`, which webpack 4 and Parcel 2 read, names the same entry over the
+  UMD build as webpack 5 gets. Every file the package ships still resolves by
+  its full name, and so do the paths `require()` completed: `dist`,
+  `dist/index`, `package`, and the `.js` files without the extension.
+  `src/index` still resolves for TypeScript. See "Module resolution" in the
+  README.
+- Node 16 and 18 with Leaflet 2: `import('leaflet-distortable-video')` works.
+  Up to 1.2 it threw `ERR_REQUIRE_ESM`, because the UMD build require()s
+  Leaflet, which those Node versions cannot do for an ES module. `require()`
+  of the plugin still throws there.
+- Corners that are not points throw a `TypeError` that names the corner and
+  the value, such as `DistortableVideoOverlay: the corners have no
+  bottomLeft`. Up to 1.2, `null` threw `Cannot destructure property 'topLeft'
+  of 'value' as it is null`, a missing corner `Cannot read properties of
+  undefined (reading 'lat')` or `r is not iterable`, and a string `Maximum call
+  stack size exceeded`. A `setCorners()` that throws leaves the overlay where
+  it was. Every form of corners accepted before is still accepted.
+- A console warning when the four corners make a quadrilateral whose edges
+  cross, or that is not convex, which the video cannot be drawn on. It judges
+  the shape as the map draws it, once the overlay is on a map. The likeliest
+  cause is corners in Leaflet.DistortableImage's Z order, `[NW, NE, SW, SE]`;
+  the warning says to swap the last two. The overlay is drawn as before.
+- A console warning when an array of four entries or more has a hole among
+  its first four, such as `[topLeft, topRight, null, bottomLeft]`. It is read
+  as the box around the points it has, as before, and not as corners.
+
+### Changed
+- A path with a trailing slash, such as `leaflet-distortable-video/dist/`, no
+  longer resolves. `"exports"` cannot keep it on Node 18 and later.
+- esbuild bundling for `platform: 'node'` with conditions of its own, which
+  replace its default `module`, gets `dist/index.node.mjs`, which is for Node
+  itself. An import of the plugin then fails to build as CommonJS
+  (`Top-level await is currently not supported`), where 1.2 built. Add
+  `module` to the conditions.
+- Where the default import was the module object up to 1.2, it is now the
+  factory (see Fixed), so code that checks its `typeof` sees `'function'`.
+
+### Fixed
+- The default import is the factory in Vite, esbuild and webpack under
+  `"type": "module"`, and in Node's `import`. It was the module object, so
+  calling it threw, for example `(0 , ki.default) is not a function`. It still
+  carries `distortableVideoOverlay`, `DistortableVideoOverlay` and `default`,
+  so code written for the module object keeps working. TypeScript types an ES
+  module's default import from the new `src/index.d.mts` to match, and the
+  default export is no longer `@deprecated`.
+- `L.distortableVideoOverlay` was `undefined` after `import L from 'leaflet'`
+  with Leaflet 1.9.1 in Vite, webpack 4 and 5 and Parcel 2, and with
+  2.0.0-alpha.1 in Vite, esbuild and webpack; and after `import * as L from
+  'leaflet'` with Leaflet 1.9.4 in a Vite build. It is set there now.
+
 ## 1.2.1 — 2026-12-14
 
 ### Fixed
