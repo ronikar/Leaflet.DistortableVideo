@@ -17,9 +17,15 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // test/fixtures/overlay.html, and `version` is the L.version it must report, so
 // a build that quietly fails to load or is the wrong file cannot pass as
 // another. Adding a build is its files in examples/vendor/ plus one line here.
+//
+// Two betas, because the betas differ in what the plugin touches: 2.0.0-beta.6
+// wraps an overlay's image in a clipping box and beta.1 to beta.5 do not. 1.2.0
+// assumed the box and threw from addTo() on beta.1 to beta.5, which a suite
+// that only ran beta.6 could not see.
 export const BUILDS = [
     { name: '1.9.4', query: 'leaflet=1', version: '1.9.4' },
     { name: '2.0.0-alpha.1', query: 'leaflet=2-alpha', version: '2.0.0-alpha.1' },
+    { name: '2.0.0-beta.1', query: 'leaflet=2-beta1', version: '2.0.0-beta.1' },
     { name: '2.0.0-beta.6', query: 'leaflet=2', version: '2.0.0-beta.6' },
 ];
 

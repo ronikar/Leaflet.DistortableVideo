@@ -9,7 +9,8 @@
 // from the one plugin build, because supporting them all is a promise the
 // package makes and they differ in ways this code touches - Leaflet 2 dropped the
 // lowercase factories and ships an ES module by default, the 2.0 betas dropped
-// extend() and initialize(), and wrap an overlay's image in a clipping box.
+// extend() and initialize(), and from 2.0.0-beta.6 Leaflet wraps an overlay's
+// image in a clipping box, which betas 1 to 5 do not.
 //
 // Skipped when playwright or its browser is missing, outside CI only; see
 // test/helpers/browser.mjs.

@@ -257,19 +257,25 @@ function defineAsClass() {
 
     DistortableVideoOverlay.include(overlayMethods);
     DistortableVideoOverlay.include({
-        // ImageOverlay now wraps the element in a div with overflow:hidden,
-        // which only its own _reset() sizes. This class replaces _reset(), so
-        // the div stays 0x0 and hides the whole video. The video is placed
-        // relative to the pane origin, as on 1.x, so the div must not clip.
+        // From 2.0.0-beta.6 ImageOverlay wraps the element in a div with
+        // overflow:hidden, which only its own _reset() sizes. This class
+        // replaces _reset(), so the div stays 0x0 and hides the whole video.
+        // The video is placed relative to the pane origin, as on 1.x, so the
+        // div must not clip. Betas 1 to 5 have no div and put the video in the
+        // pane directly; 1.2.0 assumed the div and threw here on them, after
+        // the video was already on the map, so the app's code after addTo()
+        // never ran.
         onAdd: function (map) {
             L.VideoOverlay.prototype.onAdd.call(this, map);
-            this._clip.style.overflow = 'visible';
+            if (this._clip) this._clip.style.overflow = 'visible';
         },
 
-        // leaflet-zoom-animated moved from the video to that div, and only
-        // elements with this class get the zoom transition. _animateZoom()
-        // transforms the video, so without it the video snaps to the end of
-        // the zoom instead of easing with the map.
+        // In 2.0.0-beta.6 leaflet-zoom-animated moved from the video to that
+        // div, and only elements with this class get the zoom transition.
+        // _animateZoom() transforms the video, so without it the video snaps
+        // to the end of the zoom instead of easing with the map. Betas 1 to 5
+        // still put the class on the video, and adding it again changes
+        // nothing.
         _initImage: function () {
             overlayMethods._initImage.call(this);
             if (this._zoomAnimated) this._image.classList.add('leaflet-zoom-animated');
