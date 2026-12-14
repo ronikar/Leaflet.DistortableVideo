@@ -1,16 +1,29 @@
-import L from "leaflet";
+// A namespace import, because Leaflet 2's ES module has no default export. The
+// UMD build hands this the object require('leaflet') returns, or the global L,
+// as it is (rollup's interop 'esModule'), which is what the default import it
+// had before gave it.
+import * as L from "leaflet";
 
 import { findProjectiveMatrix } from "./utility/projections";
 import { isCorners, calculateRectangleCorners, getXCoordinates, getYCoordinates, areSomeCornersEqual } from "./utility/corners";
 import { setTransform, setTransformOrigin, projectiveMatrixToCssValue, getScale3dCssValue, getTranslate3dCssValue } from "./utility/css";
+
+// What this Leaflet has under `name`, which may be nothing. It is read through a
+// parameter rather than as L.latLng or L.default because a bundler checks a
+// namespace member against the module's exports, and Leaflet 2 has neither:
+// webpack fails the build on that, and Vite warns.
+function optional(leaflet, name) {
+    return leaflet[name];
+}
 
 // Leaflet 1's LatLng constructor takes only (lat, lng), so new L.LatLng([lat,
 // lng]) throws there, and only its L.latLng() factory accepts every form.
 // Leaflet 2 removed the factory and its constructor accepts them all instead.
 // Both hand back an L.LatLng unchanged, so a LatLng corner keeps its identity.
 // This asks for the factory rather than checking a version.
-const toLatLng = typeof L.latLng === 'function'
-    ? (value) => L.latLng(value)
+const latLngFactory = optional(L, 'latLng');
+const toLatLng = typeof latLngFactory === 'function'
+    ? (value) => latLngFactory(value)
     : (value) => new L.LatLng(value);
 
 // Every method except construction. Both class definitions at the bottom of the
@@ -190,6 +203,16 @@ const overlayMethods = {
     },
 
     _boundsToCorners: function (bounds) {
+        // The LatLngBounds of a second Leaflet on the page, as when an app maps
+        // 'leaflet' to the ES module and the plugin reads the global one. Leaflet
+        // cannot read it - "r is not iterable" - and the overlay's own bounds would
+        // be just as foreign to that app's map.fitBounds().
+        if (bounds && !(bounds instanceof L.LatLngBounds) && typeof bounds.getNorthWest === 'function') {
+            throw new TypeError('DistortableVideoOverlay: the box is an L.LatLngBounds from a different copy of '
+                + 'Leaflet than the one this plugin extends. Load Leaflet once: see "Leaflet 2 without a bundler" '
+                + 'in the README.');
+        }
+
         // Leaflet 2 removed the lowercase factories, so L.latLngBounds() is gone.
         // Its LatLngBounds constructor accepts everything the factory did except an
         // existing LatLngBounds - and Leaflet 1's constructor rejects that too - so
@@ -309,17 +332,46 @@ function _getTargetCorners(geographicCorners, pixelicPositionProvider) {
     };
 }
 
-export default function distortableVideoOverlay(url, corners, options) {
+function distortableVideoOverlay(url, corners, options) {
     return new DistortableVideoOverlay(url, corners, options);
 }
 
-// The reliable path from a bundler: the L registration below only lands when L
-// is mutable, which a frozen ES module namespace is not.
+// Up to 1.2, a module that imported the default under "type": "module" (Vite,
+// esbuild, webpack) or in Node's ESM got the UMD's module.exports, not this
+// factory, so code written then may read .distortableVideoOverlay,
+// .DistortableVideoOverlay or .default off the default import. The ES module
+// build's default is this function itself, and these keep that code working.
+distortableVideoOverlay.distortableVideoOverlay = distortableVideoOverlay;
+distortableVideoOverlay.DistortableVideoOverlay = DistortableVideoOverlay;
+distortableVideoOverlay.default = distortableVideoOverlay;
+
+export default distortableVideoOverlay;
+
+// The reliable path from a bundler: the L registration below only lands on an L
+// that can take new properties, which an ES module namespace never can.
 export { DistortableVideoOverlay, distortableVideoOverlay };
 
-// Kept for <script> tag usage. Guarded because Node's require(ESM) hands over a
-// frozen namespace, where the bare assignment threw.
-if (L && Object.isExtensible(L)) {
-    L.DistortableVideoOverlay = DistortableVideoOverlay;
-    L.distortableVideoOverlay = distortableVideoOverlay;
+registerOn(L);
+
+// Puts the class and the factory on each object this Leaflet is reachable as,
+// for code that calls L.distortableVideoOverlay():
+//
+//  - `leaflet` itself: the global L under a <script> tag, the module.exports a
+//    CommonJS require('leaflet') returns, or webpack's namespace object.
+//  - Its default export: Leaflet 1's module.exports, seen from an ES module.
+//    That is the L an app gets from Leaflet 1's `import L from 'leaflet'`.
+//  - window.L: Leaflet 1 always sets it, to the same object, even when bundled.
+//
+// Each must be the Leaflet this plugin extends, so an L from a second copy of
+// Leaflet on the page is left alone, and must take new properties: an ES module
+// namespace never does, and Node's require(esm) hands over a frozen one, where
+// the assignment threw in 1.0.0.
+function registerOn(leaflet) {
+    const candidates = [leaflet, optional(leaflet, 'default'), typeof window !== 'undefined' ? window.L : undefined];
+    for (const target of candidates) {
+        if (target && target.VideoOverlay === L.VideoOverlay && Object.isExtensible(target)) {
+            target.DistortableVideoOverlay = DistortableVideoOverlay;
+            target.distortableVideoOverlay = distortableVideoOverlay;
+        }
+    }
 }

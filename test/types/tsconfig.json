@@ -1,9 +1,12 @@
 {
   "//": [
-    "Resolves 'leaflet-distortable-video' to the repo root rather than to src/index.d.ts",
-    "directly, so this also checks that package.json's `types` field points somewhere",
-    "real - a consumer reaches the declarations through that field, not by path.",
-    "Paths are relative to this file: TypeScript 7 removed baseUrl."
+    "'leaflet-distortable-video' resolves the way a consumer's does: through package.json's",
+    "\"exports\", by its own name (a package can import itself once it has \"exports\"). So",
+    "this also checks that each \"types\" condition there points somewhere real. api.ts is",
+    "CommonJS, as the repo has no \"type\": \"module\", so it gets the \"require\" condition and",
+    "index.d.ts; api.mts is an ES module and gets \"import\" and index.d.mts. Both are in one",
+    "program, as in an app that has files of both kinds, which is where declarations loaded",
+    "twice would collide."
   ],
   "compilerOptions": {
     "strict": true,
@@ -12,10 +15,7 @@
     "lib": ["ES2020", "DOM"],
     "module": "nodenext",
     "skipLibCheck": false,
-    "types": [],
-    "paths": {
-      "leaflet-distortable-video": ["../.."]
-    }
+    "types": []
   },
-  "files": ["api.ts"]
+  "files": ["api.ts", "api.mts"]
 }

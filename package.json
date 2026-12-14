@@ -3,7 +3,37 @@
   "version": "1.2.0",
   "description": "Leaflet plugin that places a video on the map by any four corners, warped in perspective to fit: rotated, skewed or drone footage. Leaflet 1 and 2.",
   "main": "dist/index.js",
+  "module": "dist/index.mjs",
   "types": "src/index.d.ts",
+  "exports": {
+    ".": {
+      "webpack": {
+        "import": "./dist/index.webpack.mjs",
+        "default": "./dist/index.js"
+      },
+      "module": "./dist/index.mjs",
+      "import": {
+        "types": "./src/index.d.mts",
+        "node": "./dist/index.node.mjs",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./src/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "default": "./dist/index.js"
+    },
+    "./dist": "./dist/index.js",
+    "./dist/index": "./dist/index.js",
+    "./dist/index.min": "./dist/index.min.js",
+    "./dist/*": "./dist/*",
+    "./src/distortableVideoOverlay": "./src/distortableVideoOverlay.js",
+    "./src/utility/corners": "./src/utility/corners.js",
+    "./src/utility/css": "./src/utility/css.js",
+    "./src/utility/projections": "./src/utility/projections.js",
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
     "src",
@@ -13,7 +43,7 @@
     "build": "rollup -c",
     "prepack": "npm run build",
     "typecheck": "tsc -p test/types/tsconfig.json",
-    "test": "npm run typecheck && node --test test/exports.test.mjs test/render.test.mjs test/class.test.mjs",
+    "test": "npm run typecheck && node --test test/exports.test.mjs test/render.test.mjs test/class.test.mjs test/esm.test.mjs",
     "watch": "rollup -c --watch",
     "demo:video": "node tools/make-demo-video.mjs"
   },
@@ -45,6 +75,7 @@
   "devDependencies": {
     "@rollup/plugin-terser": "^1.1.0",
     "@types/leaflet": "^1.9.23",
+    "leaflet-2-beta": "npm:leaflet@2.0.0-beta.6",
     "playwright": "^1.66.0",
     "rollup": "^4.70.2",
     "typescript": "^7.0.2"

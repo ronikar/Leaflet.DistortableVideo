@@ -4,6 +4,41 @@ All notable changes to `leaflet-distortable-video`. The project follows
 [semantic versioning](https://semver.org/). Releases before 1.0.0 are not
 recorded here; see the git history.
 
+## 1.3.0 — Unreleased
+
+### Added
+- An ES module build, `dist/index.mjs`, and a minified `dist/index.min.mjs`
+  for CDNs. A page with no bundler that loads Leaflet 2 as an ES module, with
+  an importmap as Leaflet 2's migration guide does, can now load the plugin
+  the same way, and the page has one Leaflet. Up to 1.2 such a page could only
+  add Leaflet's global build for the UMD to read, a second copy of Leaflet:
+  overlays were not instances of the imported `VideoOverlay`, and
+  `map.fitBounds(overlay.getBounds())` threw `r is not iterable`. See "Leaflet
+  2 without a bundler" in the README.
+- `"exports"` and `"module"` in `package.json`, which give each consumer a
+  build: the ES module build to Vite, esbuild and importmaps, and the UMD build
+  to `<script>` tags, `require()`, and to webpack's and Node's `import`, so that
+  an app that both imports and requires the plugin has one plugin class. Every
+  path that resolved before still resolves to the same file. See "Module
+  resolution" in the README.
+- Node 16 and 18 with Leaflet 2: `import('leaflet-distortable-video')` works.
+  Up to 1.2 it threw `ERR_REQUIRE_ESM`, because the UMD build require()s
+  Leaflet, which those Node versions cannot do for an ES module. `require()`
+  of the plugin still throws there.
+
+### Fixed
+- The default import is the factory in Vite, esbuild and webpack under
+  `"type": "module"`, and in Node's `import`. It was the module object, so
+  calling it threw, for example `(0 , ki.default) is not a function`. It still
+  carries `distortableVideoOverlay`, `DistortableVideoOverlay` and `default`,
+  so code written for the module object keeps working. TypeScript types an ES
+  module's default import from the new `src/index.d.mts` to match, and the
+  default export is no longer `@deprecated`.
+- `L.distortableVideoOverlay` was `undefined` after `import L from 'leaflet'`
+  with Leaflet 1.9.1 in Vite and webpack, and with 2.0.0-alpha.1 in Vite,
+  esbuild and webpack; and after `import * as L from 'leaflet'` with Leaflet
+  1.9.4 in a Vite build. It is set there now.
+
 ## 1.2.1 — Unreleased
 
 ### Fixed

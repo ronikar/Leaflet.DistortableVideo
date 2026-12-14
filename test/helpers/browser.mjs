@@ -61,12 +61,14 @@ export function useBrowser() {
     /**
      * Load the fixture on `build` and report how far it got, without judging:
      * { context, page, fatal, errors, version }. The caller closes the context.
+     * The fixture is overlay.html unless the build names another.
      */
     async function load(build, query = '') {
         const context = await browser.newContext({ viewport: VIEWPORT });
         try {
             const page = await context.newPage();
-            await page.goto(`${server.origin}/test/fixtures/overlay.html?${build.query}&${query}`, { waitUntil: 'load' });
+            const fixture = build.fixture || 'overlay.html';
+            await page.goto(`${server.origin}/test/fixtures/${fixture}?${build.query}&${query}`, { waitUntil: 'load' });
             await page.waitForFunction(() => window.__ready === true || window.__fatal !== undefined,
                 null, { timeout: 10000 });
 
