@@ -26,7 +26,8 @@ single CSS 3D transform, so the video keeps playing smoothly while the map pans 
 
 ## Requirements
 * Leaflet 1.1+ or Leaflet 2.0 alpha/beta (same build; tested on 1.9.4, 2.0.0-alpha.1, -beta.1,
-  -beta.6). See [Leaflet 2](#leaflet-2).
+  -beta.6). See [Leaflet 2](#leaflet-2). Some `L.VideoOverlay` features need a later Leaflet 1:
+  a `<video>` element as the source 1.2, `className` 1.6, `muted` 1.7, `playsInline` 1.8.
 * A browser that supports CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit)
   and [`matrix3d()`](https://developer.mozilla.org/en-US/docs/Web/CSS/transform-function/matrix3d).
   Every current browser does.
@@ -211,7 +212,7 @@ L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]]
 A point can be an `L.LatLng`, `[lat, lng]` or `{ lat, lng }`. Four points (or more: the first four
 are used) are corners; fewer are a box. A missing point among the first four makes it the box
 around the rest, with a console warning. Invalid corners throw a `TypeError` and leave the overlay
-unchanged. Corners in the wrong order (edges crossing) draw badly and log a warning. Coming from
+unchanged. Corners in the wrong order (edges crossing), or a non-convex shape, draw badly and log a warning. Coming from
 Leaflet.DistortableImage, whose order is `[NW, NE, SW, SE]`? Swap the last two.
 
 ### API
