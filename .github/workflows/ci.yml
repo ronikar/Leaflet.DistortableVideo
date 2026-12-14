@@ -53,7 +53,13 @@ jobs:
   # Playwright drives. These legs test the committed dist/; the dist job above
   # is what says it matches the source.
   test:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest. On the Ubuntu 26.04 image that ubuntu-latest
+    # became, Playwright 1.66's WebKit loads the test video (readyState 4,
+    # not paused) but its time never advances, in every build, on two runs in a
+    # row, while Chromium and Firefox pass there. On 24.04, the base of
+    # Playwright's own noble image, WebKit passed 9 runs of 9. Move this on when
+    # Playwright supports 26.04.
+    runs-on: ubuntu-24.04
     # A hung browser would otherwise hold the runner for the 6-hour default.
     timeout-minutes: 15
     strategy:
