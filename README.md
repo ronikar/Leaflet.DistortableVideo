@@ -13,10 +13,6 @@ single CSS 3D transform, so the video keeps playing smoothly while the map pans 
   that load Leaflet 2 as an ES module, with no bundler
 * No dependencies besides Leaflet; TypeScript declarations included
 
-See the [changelog](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/CHANGELOG.md)
-for what each release changed. To build, test or run the examples from a checkout, see
-[CONTRIBUTING.md](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/CONTRIBUTING.md).
-
 ## Demo
 **https://ronikar.github.io/Leaflet.DistortableVideo/examples/**
 
@@ -75,10 +71,7 @@ A complete page that loads everything from a CDN:
 </html>
 ```
 
-`examples/media/pacific-rotated.mp4` is the demo clip in this repository, so that path works for a
-page served from the root of a checkout. Use your own video's URL anywhere else. The corners are the
-clip's real footprint, from
-[`examples/media/pacific-rotated.json`](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/examples/media/pacific-rotated.json).
+Replace the video URL with your own; the corners are the clip's real footprint.
 
 > **Pass `muted: true` for the video to autoplay.** This is a Leaflet caveat, not one of this
 > plugin's: Chrome blocks autoplay unless the video is muted, and Leaflet's `L.VideoOverlay`
@@ -100,9 +93,7 @@ and keep the rest of the page as it is:
 <script src="https://unpkg.com/leaflet-distortable-video@1/dist/index.min.js"></script>
 ```
 
-`@1` is the newest 1.x release. To pin an exact version, use for example `@1.3.0`. jsDelivr serves the
-same file at `https://cdn.jsdelivr.net/npm/leaflet-distortable-video@1/dist/index.min.js`, and an
-installed copy is at `node_modules/leaflet-distortable-video/dist/index.min.js`.
+`@1` follows the latest 1.x; pin e.g. `@1.3.0` if you prefer.
 
 ### Leaflet 2 without a bundler
 Leaflet 2's own migration guide loads it as an ES module, through an
@@ -323,9 +314,6 @@ npm install --save-dev @types/leaflet
 Leaflet 2.0 betas ship their own declarations, and this plugin's build on those. The 2.0 alphas
 ship none.
 
-An ES module gets `src/index.d.mts`, whose default export is the factory, and CommonJS gets
-`src/index.d.ts`. Both declare the same class.
-
 Besides the factory and the class, the package exports the types `GeographicalCorners`,
 `ClockwiseCorners`, `VideoSource`, `VideoBounds` and `DistortableVideoOverlayOptions`.
 `L.DistortableVideoOverlay` also works as a type, like `L.VideoOverlay`.
@@ -356,3 +344,7 @@ const overlay = distortableVideoOverlay('pacific-rotated.mp4', corners, { muted:
 
 ## License
 MIT License (MIT)
+
+See the [changelog](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/CHANGELOG.md)
+for what each release changed. To build, test or run the examples from a checkout, see
+[CONTRIBUTING.md](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/CONTRIBUTING.md).
