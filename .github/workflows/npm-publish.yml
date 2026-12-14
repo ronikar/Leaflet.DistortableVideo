@@ -5,9 +5,15 @@ name: Publish to npm
 # checkout that rewrote line endings, so neither matches its own tag.
 #
 # Run it with dry_run left on first - that packs and validates without
-# publishing, so the workflow itself can be tested. The release's entry has to
-# be in CHANGELOG.md first, as "## x.y.z — Unreleased": npm version dates it
-# (tools/stamp-changelog.mjs) and stops when it is missing.
+# publishing. Both kinds of run require the commit tagged v<version>, so a dry
+# run gets past that check only once the release is tagged and pushed: between
+# releases it stops there, before the build and the tests. The
+# release's entry has to be in CHANGELOG.md first, as "## x.y.z — Unreleased":
+# npm version dates it (tools/stamp-changelog.mjs) and stops when it is missing.
+#
+# This job tests in Chromium only. Pushing the "Publish x.y.z" commit runs CI
+# in Chromium, Firefox and WebKit, but nothing makes this workflow wait for it,
+# so see that CI run go green before the real run.
 #
 #   npm version patch -m "Publish %s" && git push --follow-tags
 #   gh workflow run npm-publish.yml --ref master
@@ -148,11 +154,12 @@ jobs:
       # a dry run now actually validates something.
       #
       # Chromium only, by choice. CI runs the suite in Chromium, Firefox and
-      # WebKit on every push to master, the "Publish x.y.z" commit included, so
-      # this run is a last check on the bytes being shipped rather than the
-      # cross-engine one. Each extra engine would add its system packages and
-      # its own chance of a flaky failure to the release path, for coverage CI
-      # already gives that commit.
+      # WebKit on every push to master, the "Publish x.y.z" commit included,
+      # so this run is a last check on the bytes being shipped rather than the
+      # cross-engine one. CI does not gate this workflow, which is why the
+      # header asks for its run on that commit to be green first. Each extra
+      # engine here would add its system packages and its own chance of a flaky
+      # failure to the release path, for coverage CI already gives that commit.
       - run: npx playwright install --with-deps chromium
 
       # Named rather than left to the default, so the engine this job installed
