@@ -2,7 +2,8 @@ name: Publish to npm
 
 # Manual publish (reproducible tarball). Prereqs: CHANGELOG has "## x.y.z — Unreleased";
 # release commit tagged and pushed; CI green in all 3 browsers (this job tests Chromium only,
-# so check that CI on the Publish commit is green first). Run dry_run first, then dry_run=false:
+# so check that CI on the Publish commit is green first). Run dry_run first, then dry_run=false.
+# Both require HEAD to be tagged v<version>, so between releases a dry run stops at that check:
 #
 #   npm version patch -m "Publish %s" && git push --follow-tags
 #   gh workflow run npm-publish.yml --ref master
@@ -59,7 +60,7 @@ jobs:
       # Runs on dry runs too, so a green dry run predicts the real one. If master moved past the tag
       # and the version is not on npm yet (E404), the error suggests re-tagging; once the version is
       # on npm its tag never moves.
-      # (Added after 1.1.0 was published from an untagged commit; see git log of this file.)
+      # (npm's gitHead for 1.1.0 is d762d8b, a fix made after tag v1.1.0 = 565fbe7.)
       - name: Tag v<version> is this commit
         run: |
           name=$(node -p 'require("./package.json").name')
