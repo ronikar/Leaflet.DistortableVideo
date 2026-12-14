@@ -76,18 +76,36 @@ jobs:
       # The likeliest way to fail it is 1.1.0's: a dry run finds a problem, the
       # fix lands on master, and master is past the tag. Until the version is on
       # npm its tag can still move, so the message offers that before a new
-      # version.
+      # version - but only once npm has said the version is not there. A dry run
+      # between releases also lands here, on the tag of a version npm already
+      # has, and moving that tag would cut the very link this step protects.
       - name: Tag v<version> is this commit
         run: |
+          name=$(node -p 'require("./package.json").name')
           version=$(node -p 'require("./package.json").version')
           head=$(git rev-parse HEAD)
           # ^{commit} peels an annotated tag (what npm version makes) to its commit.
           if ! tagged=$(git rev-parse --verify --quiet "refs/tags/v$version^{commit}"); then
-            echo "::error::There is no tag v$version - release with 'npm version <patch|minor|major> -m \"Publish %s\"' on master, push with 'git push --follow-tags', then dispatch this again"
+            # npm version makes the tag, so after a release the usual cause is a
+            # plain 'git push', which leaves tags behind.
+            echo "::error::There is no tag v$version. If 'npm version' made it, push it with 'git push origin v$version'; otherwise release with 'npm version <patch|minor|major> -m \"Publish %s\"' on master and 'git push --follow-tags'. Then dispatch this again"
             exit 1
           fi
           if [ "$tagged" != "$head" ]; then
-            echo "::error::Tag v$version is on $tagged, but this run is on $head - only the tagged commit can be published as $version. If $version is not on npm yet and master moved on to fix the release, move the tag here with 'git tag -f -a v$version -m \"Publish $version\" $head && git push -f origin v$version' and dispatch again; otherwise release the next version with npm version"
+            mismatch="Tag v$version is on $tagged, but this run is on $head - only the tagged commit can be published as $version"
+            # With --json, npm prints the version as a JSON string, or the error
+            # as JSON on stdout: E404 when the registry has no such version.
+            # Anything else (the registry unreachable) decides nothing.
+            on_npm=$(npm view "$name@$version" version --json 2>/dev/null) || true
+            case "$on_npm" in
+              "\"$version\"")
+                echo "::error::$mismatch. $version is already on npm, so its tag stays where it is - release the next version with 'npm version <patch|minor|major> -m \"Publish %s\"' on master" ;;
+              *'"E404"'*)
+                echo "::error::$mismatch. $version is not on npm yet, so if master moved on to fix the release, move the tag here with 'git tag -f -a v$version -m \"Publish $version\" $head && git push -f origin v$version' and dispatch again; otherwise release the next version with npm version" ;;
+              *)
+                echo "::error::$mismatch. The registry did not say whether $version is on npm (its answer is below). If it is, release the next version with npm version; if not, dispatch again to be told how to move the tag here"
+                echo "$on_npm" ;;
+            esac
             exit 1
           fi
           echo "v$version is $head"
