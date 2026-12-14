@@ -9,9 +9,25 @@
 import { before, after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { serve } from './server.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+// The engine the suites drive: BROWSER=chromium (the default), firefox or
+// webkit, after `npx playwright install <engine>`. CI runs all three, because
+// the plugin's whole output is a matrix3d transform on a <video>, which is where
+// engines differ. Any other value is an error, in CI or not: falling back to
+// Chromium would let a typo report a Chromium run as a Firefox one.
+//
+// xdg-open and Python's webbrowser read BROWSER too, as a command to open URLs
+// with. A shell that sets it for them gets this error; unset it for npm test.
+const ENGINES = ['chromium', 'firefox', 'webkit'];
+export const ENGINE = process.env.BROWSER || 'chromium';
+if (!ENGINES.includes(ENGINE)) {
+    throw new Error(`BROWSER=${ENGINE} is not a browser the tests can drive - use one of ${ENGINES.join(', ')}, `
+        + 'or leave it unset for chromium');
+}
 
 // Every browser suite runs once per entry. `query` selects the vendored build in
 // test/fixtures/overlay.html, and `version` is the L.version it must report, so
@@ -23,6 +39,23 @@ export const BUILDS = [
     { name: '2.0.0-beta.6', query: 'leaflet=2', version: '2.0.0-beta.6' },
 ];
 
+// LEAFLET_NEXT=<version> adds one build that is not vendored: a Leaflet 2
+// release that tools/fetch-leaflet-next.mjs has downloaded from npm into
+// examples/vendor/leaflet2-next-global.js and leaflet2-next.css (git-ignored),
+// held to that version like the rest. The weekly leaflet-next workflow runs the
+// suites this way, to hear about a Leaflet 2 release that breaks the plugin
+// before users do:
+//
+//   LEAFLET_NEXT=$(node tools/fetch-leaflet-next.mjs) npm test
+const next = process.env.LEAFLET_NEXT;
+if (next) {
+    if (!existsSync(join(root, 'examples', 'vendor', 'leaflet2-next-global.js'))) {
+        throw new Error(`LEAFLET_NEXT=${next}, but examples/vendor/leaflet2-next-global.js is missing - `
+            + `fetch it with: node tools/fetch-leaflet-next.mjs ${next}`);
+    }
+    BUILDS.push({ name: `${next} from npm`, query: 'leaflet=2-next', version: next });
+}
+
 export const VIEWPORT = { width: 1000, height: 700 };
 export const TOLERANCE = 3; // px
 
@@ -31,19 +64,22 @@ export const TOLERANCE = 3; // px
  * use. `unavailable` is set (outside CI) when there is no browser to drive.
  */
 export function useBrowser() {
-    let chromium, browser, server;
+    let browser, server;
     const handle = { unavailable: undefined, load, open };
 
     before(async () => {
         try {
-            ({ chromium } = await import('playwright'));
-            browser = await chromium.launch();
+            const playwright = await import('playwright');
+            browser = await playwright[ENGINE].launch();
         } catch (error) {
-            const why = `playwright unavailable: ${error.message.split('\n')[0]}`;
+            const why = `playwright ${ENGINE} unavailable: ${error.message.split('\n')[0]}`;
             if (process.env.CI) throw new Error(`${why} - refusing to skip the render tests in CI`);
             handle.unavailable = why;
             return;
         }
+        // Named in the output, so a CI log shows which engine and release it
+        // actually ran rather than which one the job asked for.
+        console.log(`browser: ${browser.browserType().name()} ${browser.version()}`);
         server = await serve(root);
     });
 
