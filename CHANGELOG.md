@@ -8,7 +8,7 @@ Changes are recorded as they land, under a `## <next version> — Unreleased`
 heading. `npm version` puts the release date in its place, and stops a release
 that has no such heading.
 
-## 1.2.1 — Unreleased
+## 1.2.1 — 2026-12-14
 
 ### Fixed
 - **Leaflet 2.0.0-beta.1 to beta.5**: 1.2.0 threw from `addTo()`
