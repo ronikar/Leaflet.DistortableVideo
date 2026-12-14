@@ -4,6 +4,20 @@ How to build, test and run the examples from a checkout of this repository. None
 needed to use the plugin, so it lives here rather than in the README, which is also the package's
 page on npm. This file is not in the npm package.
 
+## Node.js 20 or newer
+Building and testing this repository needs Node.js 20 or newer; CI and publishing use Node 26.
+On older versions the tools themselves fail:
+
+* Node 16 and 18: `npm run build` fails, because `@rollup/plugin-terser` throws
+  `crypto is not defined`.
+* Node 16: `npm run typecheck` fails, because TypeScript 7's `tsc` cannot load.
+* Node 18 and older: Playwright 1.66, which drives the browser tests, exits with "Playwright
+  requires Node.js 20 or higher".
+
+This applies only to working on the repository. Apps that install the package are not affected:
+its `dist/` is plain ES2015 that a bundler reads like any other file, and bundling it with webpack
+5 or esbuild works on Node 16, 18, 20, 22 and 24. The package declares no `engines` field.
+
 ## Building
 ```sh
 npm install
