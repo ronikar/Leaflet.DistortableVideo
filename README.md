@@ -197,8 +197,9 @@ L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]]
 }).addTo(map);
 ```
 
-A point can be an `L.LatLng` or a `[lat, lng]` array. An array of exactly four points is always
-read as corners, not as a box. A longer array uses its first four, and a shorter one is a box.
+A point can be an `L.LatLng`, a `[lat, lng]` array or a `{ lat, lng }` object. An array of exactly
+four points is always read as corners, not as a box. A longer array uses its first four, and a
+shorter one is a box.
 
 ### API
 
@@ -250,9 +251,9 @@ map.fitBounds(overlay.getBounds());
 ```
 
 ### Rotated maps
-The overlay works on a rotated map without any extra configuration. The corners are projected with
-`latLngToLayerPoint`, which the map bearing does not affect, and the video sits inside the rotate
-pane, so the pane's rotation composes with the `matrix3d` the plugin computes.
+The overlay works on a rotated map without any extra configuration. The corners are projected to
+layer points, which the map bearing does not affect, and the video sits inside the rotate pane, so
+the pane's rotation composes with the `matrix3d` the plugin computes.
 
 [`examples/rotate.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/rotate.html) uses
 [leaflet-rotate-map](https://www.npmjs.com/package/leaflet-rotate-map), a drop-in replacement for
@@ -313,6 +314,11 @@ ship none.
 Besides the factory and the class, the package exports the types `GeographicalCorners`,
 `ClockwiseCorners`, `VideoSource`, `VideoBounds` and `DistortableVideoOverlayOptions`.
 `L.DistortableVideoOverlay` also works as a type, like `L.VideoOverlay`.
+
+Corners can be given in any form the [Corners](#corners) section shows, `[lat, lng]` and
+`{ lat, lng }` included, and `getCorners()` returns them as `L.LatLng`. `GeographicalCorners` and
+`ClockwiseCorners` describe the latter; to type the input forms, write
+`GeographicalCorners<L.LatLngExpression>` or `ClockwiseCorners<L.LatLngExpression>`.
 
 TypeScript infers an array of four `L.LatLng`s as `LatLng[]`, not as four corners, and Leaflet 1's
 types then reject it. Declare such an array as `ClockwiseCorners`, or write it `as const`:

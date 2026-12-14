@@ -56,6 +56,29 @@ const constructedAsConst = new DistortableVideoOverlay('a.mp4', asConst);
 const mutable: ClockwiseCorners = [...clockwise];
 mutable[0] = L.latLng(31, -129);
 
+// Each corner can be any point Leaflet reads, as at runtime, where the plugin
+// turns it into an L.LatLng: [lat, lng] tuples and {lat, lng} literals, named or
+// in a four-point array. Until 1.2.1 only L.LatLng corners type-checked, and four
+// tuples only as a LatLngBoundsLiteral.
+const namedTuples = distortableVideoOverlay('a.mp4', {
+    topLeft: [30.6, -129], topRight: [32, -100], bottomRight: [13, -97], bottomLeft: [13, -130],
+});
+const namedLiterals = new DistortableVideoOverlay('a.mp4', {
+    topLeft: { lat: 30.6, lng: -129 }, topRight: { lat: 32, lng: -100 },
+    bottomRight: { lat: 13, lng: -97 }, bottomLeft: { lat: 13, lng: -130 },
+});
+const arrayOfLiterals = distortableVideoOverlay('a.mp4', [
+    { lat: 30.6, lng: -129 }, { lat: 32, lng: -100 }, { lat: 13, lng: -97 }, { lat: 13, lng: -130 },
+]);
+const tupleInput: GeographicalCorners<L.LatLngExpression> = {
+    topLeft: [30.6, -129], topRight: [32, -100], bottomRight: [13, -97], bottomLeft: [13, -130],
+};
+const tupleArray: ClockwiseCorners<L.LatLngExpression> = [[30.6, -129], [32, -100], [13, -97], [13, -130]];
+const fromTupleInput = new DistortableVideoOverlay('a.mp4', tupleInput);
+// And they come back as L.LatLng.
+const tupleCornerLat: number = namedTuples.getCorners().topLeft.lat;
+const tupleCornerDistance: number = namedLiterals.getCorners().topLeft.distanceTo(L.latLng(13, -97));
+
 // The options type is L.VideoOverlayOptions under the plugin's own name.
 const options: DistortableVideoOverlayOptions = { autoplay: true, muted: true, opacity: 0.8, keepAspectRatio: true };
 const withNamedOptions = new DistortableVideoOverlay('a.mp4', corners, options);
@@ -66,6 +89,8 @@ const stockOptions: L.VideoOverlayOptions = options;
 const chainedCorners: DistortableVideoOverlay = fromCorners.setCorners(corners);
 const chainedClockwise: DistortableVideoOverlay = fromCorners.setCorners(clockwise);
 const chainedAsConst: DistortableVideoOverlay = fromCorners.setCorners(asConst);
+const chainedTuples: DistortableVideoOverlay = fromCorners.setCorners([[32, -124], [32, -106], [13, -100], [13, -130]]);
+const chainedTypedInput: DistortableVideoOverlay = fromCorners.setCorners(tupleArray);
 const chainedBounds: DistortableVideoOverlay = fromCorners.setBounds([[32, -130], [13, -100]]);
 
 // New in 1.1.0. Must come back as corners, not as a LatLngBounds.
@@ -109,8 +134,14 @@ distortableVideoOverlay('a.mp4');
 // @ts-expect-error - a corners object needs all four corners
 distortableVideoOverlay('a.mp4', { topLeft: L.latLng(1, 2), topRight: L.latLng(1, 2) });
 
-// @ts-expect-error - corners must be LatLngs, not raw numbers
+// @ts-expect-error - corners must be points, not raw numbers
 distortableVideoOverlay('a.mp4', { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 });
+
+// @ts-expect-error - nor strings
+fromCorners.setCorners({ topLeft: '1', topRight: '2', bottomRight: '3', bottomLeft: '4' });
+
+// @ts-expect-error - getCorners() returns L.LatLng, which a tuple is not
+const notTuples: GeographicalCorners = tupleInput;
 
 // @ts-expect-error - ClockwiseCorners is exactly four
 const tooFew: ClockwiseCorners = [L.latLng(1, 2), L.latLng(1, 2), L.latLng(1, 2)];

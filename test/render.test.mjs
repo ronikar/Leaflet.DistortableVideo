@@ -338,7 +338,7 @@ for (const build of BUILDS) describe(`layer api (Leaflet ${build.name})`, () => 
     });
 
     // 1.2.0 stored the corners as it was given them, so corners passed as
-    // [lat, lng] or {lat, lng} - which the types accept - came back from
+    // [lat, lng] or {lat, lng}, which it placed correctly, came back from
     // getCorners() without .lat or .distanceTo(), though the types promise
     // LatLngs. It also kept the caller's own object, so changing that object
     // afterwards changed getCorners() without moving the video.

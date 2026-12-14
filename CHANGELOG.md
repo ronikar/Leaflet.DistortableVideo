@@ -23,6 +23,12 @@ recorded here; see the git history.
   corners, in an object of the overlay's own; `L.LatLng` corners you pass are
   returned as the same objects. Changing the object you passed in afterwards no
   longer changes what `getCorners()` returns.
+- TypeScript: corners given as `[lat, lng]` tuples or `{lat, lng}` literals,
+  which the plugin has always accepted, now type-check wherever corners are
+  taken. Before, most of those forms were rejected, and `setCorners()` took
+  only `L.LatLng`. `GeographicalCorners<L.LatLngExpression>` and
+  `ClockwiseCorners<L.LatLngExpression>` describe them; without the type
+  argument both still mean `L.LatLng`, as `getCorners()` returns.
 - TypeScript: `L.DistortableVideoOverlay` can be used as a type, like
   `L.VideoOverlay`, and corner arrays written `as const` are accepted.
 
