@@ -217,22 +217,11 @@ L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]]
 }).addTo(map);
 ```
 
-A point can be an `L.LatLng`, a `[lat, lng]` array or a `{ lat, lng }` object. An array of exactly
-four points is always read as corners, not as a box. A longer array uses its first four, and a
-shorter one is a box. An array of four entries or more with a hole among its first four, such as a
-`null`, is read as the box around the points it has, as up to 1.2, and from 1.3.0 the console says
-so.
-
-Corners that are not points, such as `null`, three named corners of four, or `['north', 'east']`,
-throw a `TypeError` that names the corner and what it was given. The overlay keeps its corners
-when `setCorners()` throws.
-
-Corners in the wrong order make a quadrilateral whose edges cross, which no perspective can map
-the video onto. The plugin draws it as before, and warns once in the console; it warns, too, when
-the quadrilateral is not convex. It judges the shape the map draws, once the overlay is on a map:
-over a large span of latitude, a quadrilateral that is convex in degrees can fold on a Web
-Mercator map, and the other way round. Leaflet.DistortableImage takes its corners in a Z order,
-`[NW, NE, SW, SE]`; swap the last two for this plugin's clockwise order.
+A point can be an `L.LatLng`, `[lat, lng]` or `{ lat, lng }`. Four points (or more: the first four
+are used) are corners; fewer are a box. A missing point among the first four makes it the box
+around the rest, with a console warning. Invalid corners throw a `TypeError` and leave the overlay
+unchanged. Corners in the wrong order (edges crossing) draw badly and log a warning. Coming from
+Leaflet.DistortableImage, whose order is `[NW, NE, SW, SE]`? Swap the last two.
 
 ### API
 
