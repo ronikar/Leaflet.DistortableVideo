@@ -16,7 +16,9 @@ recorded here; see the git history.
   when the zoom ended: by about 10 px for a nearly rectangular footprint, and
   by hundreds to thousands of pixels for a trapezoid such as an oblique
   camera's, on every Leaflet build and in every browser. It now moves with the
-  map, to within about a pixel.
+  map. Zooming one to three levels in Chromium, Firefox and WebKit, no corner
+  was more than 1.4 px off at any point we measured, and the video no longer
+  jumps when the zoom ends.
 - `getCorners()` returned the corners as given, so corners passed as
   `[lat, lng]` or `{lat, lng}` came back without `.lat` or `.distanceTo()`,
   although the types promise `L.LatLng`. It now always returns `L.LatLng`
@@ -33,6 +35,13 @@ recorded here; see the git history.
   `L.VideoOverlay`, and corner arrays written `as const` are accepted.
 
 ### Changed
+- The video's inline `transform` now starts with `translate3d(…) scale(…)`,
+  followed by what it was before, usually a `matrix3d(…)`. The translate and
+  scale are what let the zoom transition follow the map. Code that parses
+  `getElement().style.transform` sees the new form. Corners are also no
+  longer rounded to whole pixels: on Leaflet 1 and the 2.0 alphas the video
+  can sit up to 0.7 px from where it did, and on the 2.0 betas it now lands
+  exactly on `latLngToContainerPoint()`, where it was about 0.5 px off.
 - The peer range is now `^1.1.0 || ^2.0.0-alpha`. Leaflet 1.0.x has no
   `L.VideoOverlay`, and the plugin threw as it loaded there, but npm installed
   the pair without a warning.

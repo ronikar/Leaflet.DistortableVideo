@@ -136,7 +136,12 @@ const corners = {
 distortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
 ```
 
-Leaflet 2, whose package is an ES module with named exports only:
+Leaflet 2, whose package is an ES module with named exports only. `npm install leaflet` still
+installs Leaflet 1, so ask for the beta:
+
+```sh
+npm install leaflet@beta leaflet-distortable-video
+```
 
 ```js
 import 'leaflet/dist/leaflet.css';
@@ -210,8 +215,9 @@ shorter one is a box.
 * `corners`: one of the forms under [Corners](#corners).
 * `options`: the `L.VideoOverlay` options, unchanged: `opacity`, `autoplay` (default `true`),
   `loop` (default `true`), `muted` (default `false`, see the [quick start](#quick-start)),
-  `playsInline`, `controls`, `className`, `interactive`, `zIndex` and the rest. The one exception
-  is `keepAspectRatio`, which has no effect: the video always fills its four corners.
+  `playsInline`, `controls` (Leaflet 2 only), `className`, `interactive`, `zIndex` and the rest.
+  The one exception is `keepAspectRatio`, which has no effect: the video always fills its four
+  corners.
 
 #### `setCorners(corners)`
 Moves the video onto new corners, named or a four-point array. Returns the overlay.
