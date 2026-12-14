@@ -23,9 +23,8 @@ recorded here; see the git history.
   UMD build as webpack 5 gets. Every file the package ships still resolves by
   its full name, and so do the paths `require()` completed: `dist`,
   `dist/index`, `package`, and the `.js` files without the extension.
-  `src/index` still resolves for TypeScript. Only a trailing slash, as in
-  `leaflet-distortable-video/dist/`, no longer resolves. See "Module
-  resolution" in the README.
+  `src/index` still resolves for TypeScript. See "Module resolution" in the
+  README.
 - Node 16 and 18 with Leaflet 2: `import('leaflet-distortable-video')` works.
   Up to 1.2 it threw `ERR_REQUIRE_ESM`, because the UMD build require()s
   Leaflet, which those Node versions cannot do for an ES module. `require()`
@@ -45,6 +44,17 @@ recorded here; see the git history.
 - A console warning when an array of four entries or more has a hole among
   its first four, such as `[topLeft, topRight, null, bottomLeft]`. It is read
   as the box around the points it has, as before, and not as corners.
+
+### Changed
+- A path with a trailing slash, such as `leaflet-distortable-video/dist/`, no
+  longer resolves. `"exports"` cannot keep it on Node 18 and later.
+- esbuild bundling for `platform: 'node'` with conditions of its own, which
+  replace its default `module`, gets `dist/index.node.mjs`, which is for Node
+  itself. An import of the plugin then fails to build as CommonJS
+  (`Top-level await is currently not supported`), where 1.2 built. Add
+  `module` to the conditions.
+- Where the default import was the module object up to 1.2, it is now the
+  factory (see Fixed), so code that checks its `typeof` sees `'function'`.
 
 ### Fixed
 - The default import is the factory in Vite, esbuild and webpack under
