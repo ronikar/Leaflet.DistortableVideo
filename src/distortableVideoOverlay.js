@@ -195,9 +195,8 @@ const overlayMethods = {
         const origin = this._originRect();
         if (!origin) return;
 
-        const size = this._map.getSize();
-        this._image.style.width = size.x + 'px';
-        this._image.style.height = size.y + 'px';
+        this._image.style.width = origin.bottomRight.x + 'px';
+        this._image.style.height = origin.bottomRight.y + 'px';
 
         // Layer points as they are, not rounded to whole pixels as Leaflet 1's
         // latLngToLayerPoint() rounds them (Leaflet 2's does not). A zoom
@@ -207,8 +206,8 @@ const overlayMethods = {
         // off its corners by 5.6px and jumped by as much at zoomend. These are
         // the points the zoom scales to exactly.
         const pixelOrigin = this._map.getPixelOrigin();
-        const target = _getTargetCorners(this._corners,
-            (point) => this._map.project(point).subtract(pixelOrigin));
+        const target = {};
+        for (const name of CORNER_NAMES) target[name] = this._map.project(this._corners[name]).subtract(pixelOrigin);
 
         this._projection = this._projectVideoOnMap(origin, target);
         // The point topLeft is drawn on, which _animateZoom() scales about.
@@ -255,21 +254,9 @@ const overlayMethods = {
     // The transform that puts the video on `target`, the corners in layer
     // pixels, as a CSS transform list.
     _projectVideoOnMap: function (origin, target) {
-        // areSomeCornersEqual only catches coincident corners. A quad can also
-        // collapse with all four distinct - three of them collinear - which the
-        // projective solver reports by returning null.
-        const projective = areSomeCornersEqual(target)
-            ? null
-            : this._projectWithProjectiveMatrix(origin, target);
-
-        return projective || this._projectAsRectangle(origin, target);
-    },
-
-    _projectWithProjectiveMatrix: function (origin, target) {
-        const matrix3d = findProjectiveMatrix(origin, target);
-        if (!matrix3d) return null;
-
-        return projectiveMatrixToCssValue(matrix3d);
+        // Fall back to a box when corners coincide (areSomeCornersEqual) or three are collinear (findProjectiveMatrix returns null).
+        const matrix = !areSomeCornersEqual(target) && findProjectiveMatrix(origin, target);
+        return matrix ? projectiveMatrixToCssValue(matrix) : this._projectAsRectangle(origin, target);
     },
 
     // The quad has collapsed - corners coincide, or three of them are collinear -
@@ -321,7 +308,11 @@ const overlayMethods = {
     _getCorners: function (value) {
         if (value === null || typeof value !== 'object') throw invalid(`expected ${ACCEPTED}, got ${describe(value)}`);
         if (isCorners(value)) return value;
-        if (this._isPointArray(value)) return this._pointArrayToCorners(value);
+        if (Array.isArray(value)) {
+            const [topLeft, topRight, bottomRight, bottomLeft] = value;
+            const corners = { topLeft, topRight, bottomRight, bottomLeft };
+            if (isCorners(corners)) return corners;
+        }
 
         // Some of the four but not all, as from a typo or a lookup that came
         // back undefined. Read as a box, that threw "Cannot read properties of
@@ -343,18 +334,6 @@ const overlayMethods = {
             bottomLeft: bounds.getSouthWest(),
             bottomRight: bounds.getSouthEast()
         };
-    },
-
-    _pointArrayToCorners: function (points) {
-        const [topLeft, topRight, bottomRight, bottomLeft] = points;
-        return { topLeft, topRight, bottomRight, bottomLeft };
-    },
-
-    _isPointArray: function (value) {
-        if (!Array.isArray(value)) return false;
-
-        const [topLeft, topRight, bottomRight, bottomLeft] = value;
-        return !!topLeft && !!topRight && !!bottomRight && !!bottomLeft;
     }
 };
 
@@ -436,17 +415,6 @@ function defineAsClass() {
 // map.
 function _zoomTransform(offset, scale, projection) {
     return `${getTranslate3dCssValue(offset.x, offset.y)} scale(${scale}) ${projection}`;
-}
-
-function _getTargetCorners(geographicCorners, pixelicPositionProvider) {
-    const { topLeft, topRight, bottomLeft, bottomRight } = geographicCorners;
-
-    return {
-        topLeft: pixelicPositionProvider(topLeft),
-        topRight: pixelicPositionProvider(topRight),
-        bottomLeft: pixelicPositionProvider(bottomLeft),
-        bottomRight: pixelicPositionProvider(bottomRight)
-    };
 }
 
 function distortableVideoOverlay(url, corners, options) {

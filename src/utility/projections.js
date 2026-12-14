@@ -2,8 +2,8 @@
 // as the 4x4 matrix projectiveMatrixToCssValue() serialises into matrix3d().
 //
 // PRECONDITION: `origin` is the axis-aligned rectangle (0,0)-(w,0)-(w,h)-(0,h).
-// Both call sites satisfy this, because they build `origin` with
-// getElementCorners(), which anchors the rectangle at {x: 0, y: 0}.
+// The plugin's one caller satisfies this: it builds `origin` with
+// calculateRectangleCorners({x: 0, y: 0}, height, width) from map.getSize().
 //
 // That precondition is what makes the closed form below possible. A general
 // rectangle-to-quadrilateral homography is the classic unit-square-to-quad
