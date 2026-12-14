@@ -1,19 +1,8 @@
 name: Publish to npm
 
-# Dispatched by hand, but publishing from here rather than a laptop is what
-# makes the tarball reproducible: 1.0.0 and 1.0.1 were both published from a
-# checkout that rewrote line endings, so neither matches its own tag.
-#
-# Run it with dry_run left on first - that packs and validates without
-# publishing. Both kinds of run require the commit tagged v<version>, so a dry
-# run gets past that check only once the release is tagged and pushed: between
-# releases it stops there, before the build and the tests. The
-# release's entry has to be in CHANGELOG.md first, as "## x.y.z — Unreleased":
-# npm version dates it (tools/stamp-changelog.mjs) and stops when it is missing.
-#
-# This job tests in Chromium only. Pushing the "Publish x.y.z" commit runs CI
-# in Chromium, Firefox and WebKit, but nothing makes this workflow wait for it,
-# so see that CI run go green before the real run.
+# Manual publish (reproducible tarball). Prereqs: CHANGELOG has "## x.y.z — Unreleased";
+# release commit tagged and pushed; CI green in all 3 browsers (this job tests Chromium only,
+# so check that CI on the Publish commit is green first). Run dry_run first, then dry_run=false:
 #
 #   npm version patch -m "Publish %s" && git push --follow-tags
 #   gh workflow run npm-publish.yml --ref master
@@ -58,33 +47,19 @@ jobs:
           # rest of the job - every package install script included - to read.
           persist-credentials: false
 
-      # No npm cache in the job that can publish: setup-node's README advises
-      # against caching in privileged workflows, and the cache it restored here
-      # was one the CI workflow had written. npm ci takes seconds without it.
-      # package-manager-cache: false keeps it off even if package.json gains a
-      # packageManager field, which would turn caching on by default.
+      # No cache in a privileged job (setup-node's advice); package-manager-cache: false
+      # keeps it off even if package.json gains a packageManager field.
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org/
           package-manager-cache: false
 
-      # npm version tags the release commit, and the tag is how a version on npm
-      # maps back to its source. Publishing any other commit under that version
-      # breaks the mapping, which has happened once: npm's gitHead for 1.1.0 is
-      # d762d8b, a workflow fix made after tag v1.1.0 (565fbe7) was cut.
-      #
-      # It runs on dry runs too, so a green dry run means the real one gets past
-      # it. The release flow already tags before the dry run (npm version makes
-      # the tag), and a dry run that passed only to have the real run refuse the
-      # same commit would not be rehearsing anything.
-      #
-      # The likeliest way to fail it is 1.1.0's: a dry run finds a problem, the
-      # fix lands on master, and master is past the tag. Until the version is on
-      # npm its tag can still move, so the message offers that before a new
-      # version - but only once npm has said the version is not there. A dry run
-      # between releases also lands here, on the tag of a version npm already
-      # has, and moving that tag would cut the very link this step protects.
+      # Publish only the commit tagged v<version>, so npm's version maps to its source.
+      # Runs on dry runs too, so a green dry run predicts the real one. If master moved past the tag
+      # and the version is not on npm yet (E404), the error suggests re-tagging; once the version is
+      # on npm its tag never moves.
+      # (Added after 1.1.0 was published from an untagged commit; see git log of this file.)
       - name: Tag v<version> is this commit
         run: |
           name=$(node -p 'require("./package.json").name')
@@ -116,29 +91,17 @@ jobs:
           fi
           echo "v$version is $head"
 
-      # Authentication is npm's trusted publisher for this repo, configured on
-      # npmjs.com - no token, nothing to expire, and it is exempt from the
-      # account's "2FA on writes" rule that no token could satisfy from CI.
-      #
-      # It needs npm 11.5.1+. Every Node 26 bundles that already (26.0.0 shipped
-      # npm 11.12.1), so this step is no longer what makes OIDC work. It stays to
-      # publish with npm 12, the major that published 1.1.1 - the publish path is
-      # only exercised by a real publish, so keep it on the npm known to work.
-      # Pinned to the major: @latest would pick up npm 13 unannounced.
+      # Auth is npm's trusted publisher (OIDC): no token, exempt from the account's 2FA-on-writes.
+      # Node 26's npm already supports OIDC; pinned to npm 12, the major known to publish,
+      # since only a real publish exercises this path. @latest would pick up npm 13 unannounced.
       - run: npm install -g npm@12
 
       - run: npm ci
 
-      # The tests below load the committed dist/, but pack and publish rebuild it
-      # through prepack, so without this the tarball holds a build no test ran
-      # against: a src/ change committed without its rebuild passed the suite and
-      # packed with the change in. Building first and requiring an unchanged tree
-      # makes the tested bytes and the shipped bytes the same, and keeps the
-      # tarball matching its tag.
+      # Build and require a clean tree so the tested dist/ is the shipped dist/ (prepack rebuilds it).
       - run: npm run build
 
-      # git status, not git diff: git diff ignores untracked files, and a new file
-      # under dist/ would ship (files: ["dist"]) without being in the tag.
+      # git status, not git diff, so new untracked files under dist/ also fail.
       - name: The tree is clean after a build
         run: |
           if [ -n "$(git status --porcelain)" ]; then
@@ -147,31 +110,14 @@ jobs:
             exit 1
           fi
 
-      # Nothing stopped a regressed build from shipping before this: the workflow
-      # can be dispatched against any ref, so "CI was green on master" was not a
-      # guarantee about the commit being published. The suite drives a real
-      # browser and covers both Leaflet majors, and it runs on a dry run too, so
-      # a dry run now actually validates something.
-      #
-      # Chromium only, by choice. CI runs the suite in Chromium, Firefox and
-      # WebKit on every push to master, the "Publish x.y.z" commit included,
-      # so this run is a last check on the bytes being shipped rather than the
-      # cross-engine one. CI does not gate this workflow, which is why the
-      # header asks for its run on that commit to be green first. Each extra
-      # engine here would add its system packages and its own chance of a flaky
-      # failure to the release path, for coverage CI already gives that commit.
+      # The suite runs on dry runs too, against the exact commit being shipped.
       - run: npx playwright install --with-deps chromium
 
-      # Named rather than left to the default, so the engine this job installed
-      # is the one the suite launches whatever the runner image sets.
+      # The engine installed above.
       - run: npm test
         env:
           BROWSER: chromium
 
-      # package.json has a prepack hook, so pack and publish both build first.
-      # The previous version of this workflow had a separate build job whose
-      # output was thrown away, and then published whatever dist/ happened to be
-      # committed on the dispatched ref.
       - name: Pack and show what would ship
         run: |
           npm pack --dry-run
