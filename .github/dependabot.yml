@@ -1,0 +1,58 @@
+# Dependabot version updates, for the dev dependencies and the actions.
+#
+# Nothing proposed updates before this: alerts sat open for up to 1058 days
+# (ini, high), and the critical babel-traverse one for 853, until a manual
+# upgrade, and the actions were bumped by hand. The published package has no dependencies, but
+# rollup and terser run in the publish job and write the dist/ that ships, so a
+# stale build tool is not just a dev concern here.
+#
+# Weekly, with each ecosystem's minor and patch updates grouped into one pull
+# request, so a quiet week costs at most one review per ecosystem. Majors come
+# one per pull request, because those are the ones whose notes need reading.
+#
+# What CI does with these pull requests:
+# - A rollup or terser update that changes the build fails "dist matches a clean
+#   build". That is the check working: run 'npm run build' on the branch and
+#   push the result, so dist/ stays what the tag ships.
+# - A playwright update brings new browser releases, which the CI matrix runs
+#   in all three engines.
+#
+# Leaflet is not here: the suites run against builds vendored in
+# examples/vendor/, and leaflet is only a peer dependency, which Dependabot does
+# not update. The weekly leaflet-next workflow tests the newest Leaflet 2 from
+# npm instead, and a release that passes there is vendored by hand (its files
+# plus its line in BUILDS, test/helpers/browser.mjs). @types/leaflet is a dev
+# dependency, so its updates do come here.
+#
+# Security updates are a repository setting, not part of this file, and are
+# neither grouped nor delayed by the cooldown below.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      dev-dependencies:
+        update-types: [minor, patch]
+    # The group is one pull request, so this leaves room for a few majors
+    # without letting a backlog pile up unreviewed.
+    open-pull-requests-limit: 3
+    # A release is not proposed until it is a week old (Dependabot's default is
+    # three days), so a compromised or broken publish has time to be caught and
+    # pulled before it reaches the build that writes dist/.
+    cooldown:
+      default-days: 7
+
+  # The actions are pinned to major tags (actions/checkout@v7), so in practice
+  # this proposes the next major when one is out.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 7

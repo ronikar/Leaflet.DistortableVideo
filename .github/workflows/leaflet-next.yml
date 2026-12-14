@@ -1,0 +1,63 @@
+name: Leaflet 2 from npm
+
+# Leaflet 2 is still in prerelease, with betas about weekly, and the browser
+# suites pin the builds vendored in examples/vendor/. 2.0.0-beta.1 broke every
+# release of this plugin up to 1.1.1 and users found out first. This runs the
+# suites weekly against the newest Leaflet 2 on npm as well, so the next such
+# release fails here instead.
+#
+# When it fails, the plugin needs a fix for that release. When it passes on a
+# release newer than the vendored beta, vendoring it is safe: its files in
+# examples/vendor/ and its line in BUILDS (test/helpers/browser.mjs). Once
+# Leaflet 2.0 is final and vendored, this workflow can go.
+#
+# GitHub disables scheduled workflows in a public repository after 60 days
+# without activity; re-enable it from the Actions tab, or dispatch it by hand.
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays, 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Leaflet version to test, e.g. 2.0.0-beta.5 (default: the newest 2.x on npm)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # A hung browser would otherwise hold the runner for the 6-hour default.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      # Puts that release in examples/vendor/ as the leaflet2-next files, and
+      # LEAFLET_NEXT adds it to BUILDS for the steps after this one. Assigned
+      # first, not echoed straight from $(...), so a failed fetch fails the step.
+      - name: Fetch Leaflet 2 from npm
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          version=$(node tools/fetch-leaflet-next.mjs ${VERSION:+"$VERSION"})
+          echo "LEAFLET_NEXT=$version" >> "$GITHUB_ENV"
+          echo "::notice::Testing Leaflet $version from npm alongside the vendored builds"
+
+      # Chromium only: what this watches for is Leaflet changing, which every
+      # engine sees alike; CI covers the engines on every push.
+      - run: npx playwright install --with-deps chromium
+
+      - run: npm test
+        env:
+          BROWSER: chromium

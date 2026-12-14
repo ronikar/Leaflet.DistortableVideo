@@ -1,6 +1,6 @@
 {
   "name": "leaflet-distortable-video",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Leaflet plugin that places a video on the map by any four corners, warped in perspective to fit: rotated, skewed or drone footage. Leaflet 1 and 2.",
   "main": "dist/index.js",
   "module": "dist/index.webpack.mjs",
@@ -45,8 +45,9 @@
   "scripts": {
     "build": "rollup -c",
     "prepack": "npm run build",
+    "version": "node tools/stamp-changelog.mjs && git add CHANGELOG.md",
     "typecheck": "tsc -p test/types/tsconfig.json",
-    "test": "npm run typecheck && node --test test/exports.test.mjs test/render.test.mjs test/class.test.mjs test/corners.test.mjs test/esm.test.mjs",
+    "test": "npm run typecheck && node --test test/exports.test.mjs test/changelog.test.mjs test/render.test.mjs test/class.test.mjs test/corners.test.mjs test/esm.test.mjs",
     "watch": "rollup -c --watch",
     "demo:video": "node tools/make-demo-video.mjs"
   },
