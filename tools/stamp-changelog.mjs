@@ -16,11 +16,12 @@
 // The date is UTC, like npm's own publish times, so it does not depend on the
 // time zone of the machine that cut the release.
 //
-// Without that heading, or with two of it, this fails, and npm version stops
-// before its commit and tag. npm does not undo its bump when a version script
-// fails, so the message says how to. --ignore-scripts (or ignore-scripts=true in
-// the npm config) skips this script altogether; test/changelog.test.mjs, which
-// CI and the publish job run, catches a release made that way.
+// Without that heading, with two of it, or with nothing listed under it, this
+// fails, and npm version stops before its commit and tag. npm does not undo its
+// bump when a version script fails, so the message says how to.
+// --ignore-scripts (or ignore-scripts=true in the npm config) skips this script
+// altogether; test/changelog.test.mjs, which CI and the publish job run,
+// catches a release made that way.
 //
 // It works on the current directory's package.json and CHANGELOG.md, which is
 // the package root when npm runs it.
@@ -65,6 +66,17 @@ if (found.length === 0) {
     fail(`CHANGELOG.md has no "${wanted}" heading, so ${version} would be released with no changelog `
         + `entry.${hint} Add that heading (with an em dash) above the latest release, list what changed `
         + `under it and commit that. ${undo}`);
+}
+
+// The heading alone is not an entry: one opened early and never filled in, or
+// left with only its "### Fixed" subheadings, would be dated and released as
+// if it recorded something. The entry runs to the next "## " heading.
+const after = text.slice(text.search(unreleased) + found[0].length);
+const next = after.search(/^## /m);
+const entry = (next === -1 ? after : after.slice(0, next)).split(/\r?\n/);
+if (!entry.some((line) => line.trim() !== '' && !line.trimStart().startsWith('#'))) {
+    fail(`CHANGELOG.md's "${wanted}" entry is empty, so ${version} would be released with nothing `
+        + `recorded. List what changed under it and commit that. ${undo}`);
 }
 
 writeFileSync('CHANGELOG.md', text.replace(unreleased, () => `## ${version} ${DASH} ${date}`));

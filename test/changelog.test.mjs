@@ -85,6 +85,19 @@ test('stops a release with two entries', () => {
     assert.equal(after, before);
 });
 
+test('stops a release whose entry lists nothing', () => {
+    // Nothing under the heading, and a heading with only an empty subheading,
+    // one of them as the last entry in the file.
+    for (const before of ['## 1.2.1 — Unreleased\n\n' + RELEASED, '## 1.2.1 — Unreleased\n\n### Fixed\n\n']) {
+        const { status, stderr, after } = stamp('1.2.1', before);
+
+        assert.equal(status, 1, JSON.stringify(before));
+        assert.match(stderr, /"## 1\.2\.1 — Unreleased" entry is empty/);
+        assert.match(stderr, /git checkout -- package\.json package-lock\.json/);
+        assert.equal(after, before);
+    }
+});
+
 test('keeps CRLF line endings', () => {
     const before = '# Changelog\r\n\r\n## 1.2.1 — Unreleased \r\n\r\n- A bug.\r\n';
     const { status, stderr, dates, after } = stamp('1.2.1', before);
