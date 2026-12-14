@@ -30,6 +30,7 @@
         //   ?leaflet=1.8.0    leaflet-1.8.0.css   leaflet-1.8.0.js   (none vendored yet)
         //   ?leaflet=2        leaflet2.css        leaflet2-global.js
         //   ?leaflet=2-alpha  leaflet2-alpha.css  leaflet2-alpha-global.js
+        //   ?leaflet=2-beta1  leaflet2-beta1.css  leaflet2-beta1-global.js
         //   ?leaflet=2-next   leaflet2-next.css   leaflet2-next-global.js    (from npm, not
         //                     vendored: see LEAFLET_NEXT in test/helpers/browser.mjs)
         //
@@ -54,8 +55,9 @@
         // ?hidden=1 builds the map while its container is display:none, which is
         // the tab / modal / accordion case. ?shape=corners|bounds|degenerate picks
         // the solver branch: a general quad, an axis-aligned box, or a collapsed
-        // quad with no projective transform. ?layer=none leaves the map empty, for
-        // tests that build their own layers.
+        // quad with no projective transform. ?shape=trapezoid is a general quad
+        // with strong perspective. ?layer=none leaves the map empty, for tests
+        // that build their own layers.
         //
         // Only constructor forms are used below. Leaflet 2 dropped the lowercase
         // factories (L.map, L.latLng, ...), and `new` works on both majors.
@@ -93,6 +95,16 @@
                 bottomLeft: latLng(20, -100)
             };
 
+            // The footprint of a camera looking obliquely north: the top edge is
+            // half as wide as the bottom. Far from a parallelogram, so its
+            // projection carries a strong perspective term.
+            var TRAPEZOID = {
+                topLeft: latLng(30, -123),
+                topRight: latLng(30, -107),
+                bottomRight: latLng(10, -99),
+                bottomLeft: latLng(10, -131)
+            };
+
             var map = new L.Map('map', { zoomAnimation: true });
             map.fitBounds(VIEW);
 
@@ -102,9 +114,12 @@
             window.__videoUrl = '/examples/media/pacific.mp4';
 
             if (params.get('layer') !== 'none') {
-                var SHAPES = { bounds: BOUNDS, degenerate: DEGENERATE, corners: CORNERS };
+                var SHAPES = { bounds: BOUNDS, degenerate: DEGENERATE, corners: CORNERS, trapezoid: TRAPEZOID };
                 var shape = SHAPES[params.get('shape')] || CORNERS;
                 window.__shape = shape;
+                // The corner tests compare against __corners, so point it at the
+                // shape that is drawn when that is a corners object too.
+                if (shape === TRAPEZOID) window.__corners = TRAPEZOID;
                 window.__layer = L.distortableVideoOverlay(window.__videoUrl, shape, {
                     muted: true, autoplay: true, loop: true
                 }).addTo(map);

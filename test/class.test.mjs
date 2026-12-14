@@ -120,7 +120,11 @@ for (const build of BUILDS) describe(`class api (Leaflet ${build.name})`, () => 
                 const WithInitialize = Base.extend({
                     initialize(url, corners, options) {
                         Base.prototype.initialize.call(this, url, corners, options);
-                        this.initialized = this.getCorners() === corners;
+                        // The corners object is the plugin's own copy; the
+                        // LatLngs in it are the ones passed in.
+                        const own = this.getCorners();
+                        this.initialized = !!own && own !== corners
+                            && Object.keys(corners).every((k) => own[k] === corners[k]);
                     },
                 });
 

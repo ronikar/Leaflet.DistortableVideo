@@ -10,6 +10,67 @@ that has no such heading.
 
 ## 1.2.1 — Unreleased
 
+### Fixed
+- **Leaflet 2.0.0-beta.1 to beta.5**: 1.2.0 threw from `addTo()`
+  (`Cannot read properties of undefined (reading 'style')`), so the app's code
+  after it never ran. It assumed a wrapper element that Leaflet only added in
+  2.0.0-beta.6, so 1.2.0 worked on beta.6 alone, not on "2.0.0-beta.1 and
+  later" as its entry below says. The tests now run on beta.1 as well as beta.6.
+- During an animated zoom the video came off its corners, then snapped back
+  when the zoom ended: by about 10 px for a nearly rectangular footprint, and
+  by hundreds to thousands of pixels for a trapezoid such as an oblique
+  camera's, on every Leaflet build and in every browser. It now moves with the
+  map. Zooming one to three levels in Chromium, Firefox and WebKit, no corner
+  was more than 1.4 px off at any point we measured, and the video no longer
+  jumps when the zoom ends.
+- `getCorners()` returned the corners as given, so corners passed as
+  `[lat, lng]` or `{lat, lng}` came back without `.lat` or `.distanceTo()`,
+  although the types promise `L.LatLng`. It now always returns `L.LatLng`
+  corners, in an object of the overlay's own; `L.LatLng` corners you pass are
+  returned as the same objects. Changing the object you passed in afterwards no
+  longer changes what `getCorners()` returns.
+- TypeScript: corners given as `[lat, lng]` tuples or `{lat, lng}` literals,
+  which the plugin has always accepted, now type-check wherever corners are
+  taken. Before, most of those forms were rejected, and `setCorners()` took
+  only `L.LatLng`. `GeographicalCorners<L.LatLngExpression>` and
+  `ClockwiseCorners<L.LatLngExpression>` describe them; without the type
+  argument both still mean `L.LatLng`, as `getCorners()` returns.
+- TypeScript: `L.DistortableVideoOverlay` can be used as a type, like
+  `L.VideoOverlay`, and corner arrays written `as const` are accepted.
+
+### Changed
+- The video's inline `transform` now starts with `translate3d(…) scale(…)`,
+  followed by what it was before, usually a `matrix3d(…)`. The translate and
+  scale are what let the zoom transition follow the map. Code that parses
+  `getElement().style.transform` sees the new form. Corners are also no
+  longer rounded to whole pixels: on Leaflet 1 and the 2.0 alphas the video
+  can sit up to 0.7 px from where it did, and on the 2.0 betas it now lands
+  exactly on `latLngToContainerPoint()`, where it was about 0.5 px off.
+- The peer range is now `^1.1.0 || ^2.0.0-alpha`. Leaflet 1.0.x has no
+  `L.VideoOverlay`, and the plugin threw as it loaded there, but npm installed
+  the pair without a warning.
+- TypeScript: the default export is marked `@deprecated`. Under
+  `"type": "module"` (Vite, esbuild, webpack) and in Node, it is the module
+  object rather than the factory, and calling it throws. Import
+  `distortableVideoOverlay` or `DistortableVideoOverlay` by name instead.
+- TypeScript: new `DistortableVideoOverlayOptions` export, which is
+  `L.VideoOverlayOptions` with notes on `muted` and the ignored
+  `keepAspectRatio`.
+
+### Docs
+- Every README snippet now runs as written: each passes `muted: true`, which
+  Chrome needs to autoplay, and each creates a map with a view. The main
+  example uses the demo clip's real corners.
+- Bundler setups for Leaflet 1 and Leaflet 2 with the named imports, and why
+  neither the default import nor `L.distortableVideoOverlay` after
+  `import * as L` is reliable in a bundled app.
+- `<script>` tags that load the plugin from unpkg, for both majors.
+- New sections on requirements (Leaflet 1.1 or later), TypeScript
+  (`@types/leaflet` on Leaflet 1) and the API, including `setBounds()` and the
+  options.
+- Building, testing and the demo tools moved to CONTRIBUTING.md, which notes
+  that working on the repository needs Node 20 or newer.
+
 ### Maintenance
 - Publishing checks what it ships: it runs only from master, only on the commit
   tagged with the version, and tests the same build it packs.

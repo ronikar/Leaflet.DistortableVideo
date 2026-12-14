@@ -9,7 +9,8 @@
 // from the one plugin build, because supporting them all is a promise the
 // package makes and they differ in ways this code touches - Leaflet 2 dropped the
 // lowercase factories and ships an ES module by default, the 2.0 betas dropped
-// extend() and initialize(), and wrap an overlay's image in a clipping box.
+// extend() and initialize(), and from 2.0.0-beta.6 Leaflet wraps an overlay's
+// image in a clipping box, which betas 1 to 5 do not.
 //
 // Skipped when playwright or its browser is missing, outside CI only; see
 // test/helpers/browser.mjs.
@@ -17,7 +18,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    BUILDS, TOLERANCE, useBrowser, isVersion, cornerErrors, probeVisibility,
+    BUILDS, TOLERANCE, useBrowser, isVersion, cornerErrors, probeVisibility, zoomDrift,
 } from './helpers/browser.mjs';
 
 const browser = useBrowser();
@@ -134,6 +135,61 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
             assert.deepEqual(await page.evaluate(() => window.__errors), []);
         } finally { await context.close(); }
     });
+
+    // 1.2.0 and earlier wrote a fresh matrix3d for the end of the zoom, and the
+    // transition interpolated between the two perspective matrices, which does
+    // not follow the map: half-way through zooming in, this trapezoid's corners
+    // were hundreds of pixels from the ground they belong on, on every build and
+    // in every browser. The test above passes regardless, because a quad that
+    // is nearly a parallelogram drifts only ~10px and it checks widths alone.
+    //
+    // The box zoomed in 3 levels holds the fix itself to account. Its first
+    // version drew corners rounded to whole pixels, which the zoom then scaled:
+    // a box, which 1.2.0 kept on its corners, came 5.6px off them mid-zoom and
+    // jumped as far when the zoom ended.
+    const zooms = [
+        { name: 'the video stays on its corners half-way through zooming in', shape: 'trapezoid', delta: 1 },
+        { name: 'the video stays on its corners half-way through zooming out', shape: 'trapezoid', delta: -1 },
+        { name: 'an axis-aligned box stays on its corners half-way through zooming in 3 levels', shape: 'bounds', delta: 3 },
+    ];
+    for (const { name, shape, delta } of zooms) {
+        test(name, async (t) => {
+            if (browser.unavailable) return t.skip(browser.unavailable);
+            const { context, page } = await open(build, `shape=${shape}`);
+            try {
+                // A box is given as bounds, so its corners are worked out here
+                // rather than read back from the plugin under test.
+                const corners = shape === 'bounds' ? '__box' : '__corners';
+                await page.evaluate(() => {
+                    const b = new L.LatLngBounds(window.__bounds);
+                    window.__box = {
+                        topLeft: b.getNorthWest(), topRight: b.getNorthEast(),
+                        bottomRight: b.getSouthEast(), bottomLeft: b.getSouthWest(),
+                    };
+                });
+                const result = await zoomDrift(page, { delta, fraction: 0.5, corners });
+
+                assert.deepEqual(result.animated, { video: true, markers: 4 },
+                    'precondition: the video and the four reference markers were all mid-transition');
+                assert.ok(result.markerTravel > 20,
+                    `precondition: the frozen frame is part-way through a zoom (markers moved ${result.markerTravel.toFixed(1)}px)`);
+                assert.equal(result.zoom[1], result.zoom[0] + delta, 'precondition: the zoom completed');
+
+                const worst = Math.max(...result.drift);
+                assert.ok(worst <= TOLERANCE,
+                    `mid-zoom the video's corners are ${result.drift.map((d) => d.toFixed(1)).join(', ')}px `
+                    + `from where the map draws them (max ${TOLERANCE})`);
+                assert.ok(Math.max(...result.jump) <= TOLERANCE,
+                    `when the zoom ends the video's corners jump ${result.jump.map((d) => d.toFixed(1)).join(', ')}px `
+                    + `from the transition's last frame to the redraw (max ${TOLERANCE})`);
+
+                for (const [i, error] of (await cornerErrors(page, { corners })).entries()) {
+                    assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out once the zoom ends`);
+                }
+                assert.deepEqual(await page.evaluate(() => window.__errors), []);
+            } finally { await context.close(); }
+        });
+    }
 
     test('a general quad lands on its four corners', async (t) => {
         if (browser.unavailable) return t.skip(browser.unavailable);
@@ -301,6 +357,161 @@ for (const build of BUILDS) describe(`layer api (Leaflet ${build.name})`, () => 
 
             assert.ok(result.same, 'getCorners() must return the corners as given');
             assert.ok(result.hullIsWider, 'precondition: the fixture quad is not axis-aligned');
+        } finally { await context.close(); }
+    });
+
+    // 1.2.0 stored the corners as it was given them, so corners passed as
+    // [lat, lng] or {lat, lng}, which it placed correctly, came back from
+    // getCorners() without .lat or .distanceTo(), though the types promise
+    // LatLngs. It also kept the caller's own object, so changing that object
+    // afterwards changed getCorners() without moving the video.
+    test('getCorners returns LatLngs whatever form the corners were given in', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+                const expected = order.map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
+                const inputs = {
+                    'array of [lat, lng]': {
+                        make: () => expected.map(([lat, lng]) => [lat, lng]),
+                        mutate: (given) => { given[0][0] = 0; given[1] = [0, 0]; },
+                    },
+                    'array of {lat, lng}': {
+                        make: () => expected.map(([lat, lng]) => ({ lat, lng })),
+                        mutate: (given) => { given[0].lat = 0; given[1] = { lat: 0, lng: 0 }; },
+                    },
+                    'named corners of [lat, lng]': {
+                        make: () => Object.fromEntries(order.map((k, i) => [k, [...expected[i]]])),
+                        mutate: (given) => { given.topLeft[0] = 0; given.topRight = [0, 0]; },
+                    },
+                };
+
+                const out = {};
+                for (const [name, { make, mutate }] of Object.entries(inputs)) {
+                    const read = (layer) => {
+                        const corners = layer.getCorners();
+                        return {
+                            latLngs: order.every((k) => corners[k] instanceof L.LatLng),
+                            values: order.map((k) => [corners[k].lat, corners[k].lng]),
+                            distance: (() => {
+                                try { return corners.topLeft.distanceTo(corners.bottomRight); } catch (e) { return e.message; }
+                            })(),
+                        };
+                    };
+                    const given = make();
+                    const layer = new L.DistortableVideoOverlay(window.__videoUrl, given, { autoplay: false });
+                    const constructed = read(layer);
+                    mutate(given);
+                    const afterMutation = read(layer).values;
+
+                    const viaSetCorners = new L.DistortableVideoOverlay(window.__videoUrl, window.__bounds, { autoplay: false });
+                    viaSetCorners.setCorners(make());
+                    out[name] = { constructed, afterMutation, setCorners: read(viaSetCorners) };
+                }
+                return {
+                    expected, out,
+                    distance: window.__corners.topLeft.distanceTo(window.__corners.bottomRight),
+                };
+            });
+
+            const want = { latLngs: true, values: result.expected, distance: result.distance };
+            for (const [name, got] of Object.entries(result.out)) {
+                assert.deepEqual(got.constructed, want, `${name}: getCorners() after the constructor`);
+                assert.deepEqual(got.setCorners, want, `${name}: getCorners() after setCorners()`);
+                assert.deepEqual(got.afterMutation, result.expected,
+                    `${name}: changing the caller's input afterwards must not change getCorners()`);
+            }
+        } finally { await context.close(); }
+    });
+
+    test('LatLng corners keep their identity, in a corners object of their own', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+                const given = Object.assign({}, window.__corners);
+                const layer = new L.DistortableVideoOverlay(window.__videoUrl, given, { autoplay: false });
+                const corners = layer.getCorners();
+                const identity = order.every((k) => corners[k] === given[k]);
+                const ownObject = corners !== given;
+                given.topLeft = new L.LatLng(0, 0);
+
+                const array = order.map((k) => window.__corners[k]);
+                const fromArray = new L.DistortableVideoOverlay(window.__videoUrl, array, { autoplay: false }).getCorners();
+                return {
+                    identity, ownObject,
+                    unchanged: layer.getCorners().topLeft === window.__corners.topLeft,
+                    arrayIdentity: order.every((k, i) => fromArray[k] === array[i]),
+                };
+            });
+
+            assert.deepEqual(result, { identity: true, ownObject: true, unchanged: true, arrayIdentity: true });
+        } finally { await context.close(); }
+    });
+
+    // Corners given as [lat, lng] still land where LatLng corners do.
+    test('corners given as [lat, lng] land on the same ground', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            await page.evaluate(() => {
+                const tuples = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
+                    .map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
+                window.__tuples = new L.DistortableVideoOverlay(window.__videoUrl, tuples, { autoplay: false })
+                    .addTo(window.__map);
+            });
+            for (const [i, error] of (await cornerErrors(page, { layer: '__tuples' })).entries()) {
+                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
+            }
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
+    // Documented, but nothing passed one before. Leaflet 2.0.0-alpha.1's own
+    // VideoOverlay cannot take an element: its _initImage calls .map() on the
+    // HTMLCollection of <source> children and throws "e.map is not a function".
+    // So a stock VideoOverlay given an element decides whether this build can
+    // take one, and where it cannot the plugin must fail the same way.
+    test('a <video> element works as the source', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const add = (Cls, bounds, name) => {
+                    // Leaflet uses a supplied element as it is: the autoplay,
+                    // loop and muted options only apply to a video it creates.
+                    const video = document.createElement('video');
+                    Object.assign(video, { muted: true, autoplay: true, loop: true, src: window.__videoUrl });
+                    try {
+                        const layer = window[name] = new Cls(video, bounds).addTo(window.__map);
+                        return { usesIt: layer.getElement() === video };
+                    } catch (e) {
+                        return { threw: e.message };
+                    }
+                };
+                return {
+                    stock: add(L.VideoOverlay, window.__bounds, '__stockElement'),
+                    plugin: add(L.DistortableVideoOverlay, window.__corners, '__element'),
+                };
+            });
+
+            if (result.stock.threw) {
+                assert.deepEqual(result.plugin, result.stock, 'the plugin must fail exactly as stock VideoOverlay does');
+                return t.skip(`Leaflet ${build.name}'s own L.VideoOverlay throws on a <video> element: ${result.stock.threw}`);
+            }
+            assert.deepEqual(result.plugin, { usesIt: true }, 'the overlay draws the element it was given');
+
+            await page.waitForFunction(() => window.__element.getElement().readyState >= 2, null, { timeout: 20000 });
+            for (const [i, error] of (await cornerErrors(page, { layer: '__element' })).entries()) {
+                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
+            }
+            const seen = await probeVisibility(page, { layer: '__element' });
+            assert.deepEqual(seen.blockers, []);
+            assert.deepEqual(seen.missed, [], 'the video must be the topmost element inside its quad');
+            assert.ok(seen.playing.advanced, `the video's time must advance: ${JSON.stringify(seen.playing)}`);
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
         } finally { await context.close(); }
     });
 
