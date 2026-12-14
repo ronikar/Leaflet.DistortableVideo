@@ -26,13 +26,16 @@
     "./dist": "./dist/index.js",
     "./dist/index": "./dist/index.js",
     "./dist/index.min": "./dist/index.min.js",
-    "./dist/*": "./dist/*",
+    "./src/index": {
+      "types": "./src/index.d.ts"
+    },
     "./src/distortableVideoOverlay": "./src/distortableVideoOverlay.js",
     "./src/utility/corners": "./src/utility/corners.js",
     "./src/utility/css": "./src/utility/css.js",
     "./src/utility/projections": "./src/utility/projections.js",
-    "./src/*": "./src/*",
-    "./package.json": "./package.json"
+    "./package": "./package.json",
+    "./package.json": "./package.json",
+    "./*": "./*"
   },
   "files": [
     "dist",

@@ -160,3 +160,11 @@ distortableVideoOverlay('a.mp4', corners, { notAnOption: true });
 
 // @ts-expect-error - nor through the options type
 const badOptions: DistortableVideoOverlayOptions = { notAnOption: true };
+
+// --- the declaration file by its path ---------------------------------------
+
+// Up to 1.2, with no "exports", the declarations were reachable by their path
+// too, and moduleResolution bundler or node16 from CommonJS read them there.
+// "exports" keeps that path for types; at runtime it was never a module.
+import type { GeographicalCorners as DeepCorners } from 'leaflet-distortable-video/src/index';
+const deepCorners: DeepCorners = corners;

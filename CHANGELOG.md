@@ -20,8 +20,11 @@ recorded here; see the git history.
   to `<script>` tags, `require()`, and to webpack's and Node's `import`, so that
   an app that both imports and requires the plugin has one plugin class.
   `"module"`, which webpack 4 and Parcel 2 read, names the same entry over the
-  UMD build as webpack 5 gets. Every
-  path that resolved before still resolves to the same file. See "Module
+  UMD build as webpack 5 gets. Every file the package ships still resolves by
+  its full name, and so do the paths `require()` completed: `dist`,
+  `dist/index`, `package`, and the `.js` files without the extension.
+  `src/index` still resolves for TypeScript. Only a trailing slash, as in
+  `leaflet-distortable-video/dist/`, no longer resolves. See "Module
   resolution" in the README.
 - Node 16 and 18 with Leaflet 2: `import('leaflet-distortable-video')` works.
   Up to 1.2 it threw `ERR_REQUIRE_ESM`, because the UMD build require()s

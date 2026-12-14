@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import Module from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, statSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const require = createRequire(import.meta.url);
@@ -334,19 +334,39 @@ test('"module" names an entry that imports nothing by name', () => {
         [['plugin', './index.js']]);
 });
 
-// "exports" closes off every path it does not list. These are the deep paths a
-// require() could reach before it existed, extensionless and directory forms
-// included, and each must still reach the same file.
-test('every deep path that resolved without "exports" still resolves to the same file', () => {
+// "exports" closes off every path it does not list. Every path a require()
+// could reach before it existed must still reach the same file: each file the
+// package ships, by its full name, and each path require() completes to one -
+// a .js or .json file without its extension, a directory with an index.js. The
+// list is read from the files that ship rather than written out, so a new file
+// is covered. Not covered, and no longer resolved: a trailing slash, such as
+// 'leaflet-distortable-video/dist/', which require() read as the directory.
+test('each shipped file, by its name or a path require() completes, resolves as it did without "exports"', () => {
     const self = createRequire(join(root, 'x.js'));
-    const paths = [
-        'dist', 'dist/index', 'dist/index.js', 'dist/index.min', 'dist/index.min.js',
-        'dist/index.js.map', 'dist/index.min.js.map',
-        'src/distortableVideoOverlay', 'src/distortableVideoOverlay.js', 'src/index.d.ts',
-        'src/utility/corners', 'src/utility/corners.js', 'src/utility/css', 'src/utility/css.js',
-        'src/utility/projections', 'src/utility/projections.js', 'package.json',
-    ];
+    // npm ships LICENSE and package.json whatever "files" says.
+    const shipped = ['LICENSE', 'package.json'];
+    const walk = (path) => {
+        if (!statSync(join(root, path)).isDirectory()) return shipped.push(path);
+        for (const name of readdirSync(join(root, path))) walk(`${path}/${name}`);
+    };
+    pkg.files.forEach(walk);
+
+    const paths = new Set();
+    for (const file of shipped) {
+        paths.add(file);
+        paths.add(file.replace(/\.(js|json)$/, ''));
+        if (/\/index\.js$/.test(file)) paths.add(file.replace(/\/index\.js$/, ''));
+    }
+    const checked = [];
     for (const path of paths) {
-        assert.equal(self.resolve(`leaflet-distortable-video/${path}`), self.resolve(join(root, path)), path);
+        let before;
+        try { before = self.resolve(join(root, path)); } catch (error) { continue; }
+        assert.equal(self.resolve(`leaflet-distortable-video/${path}`), before, path);
+        checked.push(path);
+    }
+    // Among them those that "exports" without "./*" and "./package" closes off,
+    // and one of each other kind.
+    for (const path of ['README.md', 'LICENSE', 'package', 'dist', 'dist/index.min', 'src/utility/css', 'dist/index.js.map']) {
+        assert.ok(checked.includes(path), `${path} was checked`);
     }
 });

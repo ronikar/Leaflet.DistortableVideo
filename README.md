@@ -259,11 +259,14 @@ class.
   and Leaflet 2 is one, so `require('leaflet-distortable-video')` throws `ERR_REQUIRE_ESM` there,
   as it did up to 1.2. `import` works from 1.3.0: use it, or a newer Node. Leaflet 1 works either
   way.
-* **Deep imports.** The files that `require()` could reach before 1.3.0 still resolve, to the same
-  files: `dist/index.js`, `dist/index.min.js`, the source maps and `src/...`, with or without the
-  extension. Import the package by its name, though. Vite and esbuild take the ES module build
-  for the name, so a deep import of `dist/index.js` beside it is a second copy of the plugin, with
-  a second `DistortableVideoOverlay` class.
+* **Deep imports.** Every file the package ships still resolves by its full name, to the same file
+  as before 1.3.0: `dist/index.js`, `dist/index.min.js`, the source maps, `src/...`, `README.md`,
+  `LICENSE` and `package.json`. So do the paths `require()` completed: `dist`, `dist/index`,
+  `package`, and the `.js` files without the extension. TypeScript still finds the declarations at
+  `src/index`. A trailing slash, as in `leaflet-distortable-video/dist/`, no longer resolves.
+  Import the package by its name, though. Vite and esbuild take the ES module build for the name,
+  so a deep import of `dist/index.js` beside it is a second copy of the plugin, with a second
+  `DistortableVideoOverlay` class.
 
 ### Corners
 The corners can be given in three forms:
