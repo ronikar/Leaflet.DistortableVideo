@@ -38,10 +38,10 @@ recorded here; see the git history.
   stack size exceeded`. A `setCorners()` that throws leaves the overlay where
   it was. Every form of corners accepted before is still accepted.
 - A console warning when the four corners make a quadrilateral whose edges
-  cross, or that is not convex, which the video cannot be drawn on. The
-  likeliest cause is corners in Leaflet.DistortableImage's Z order,
-  `[NW, NE, SW, SE]`; the warning says to swap the last two. The overlay is
-  drawn as before.
+  cross, or that is not convex, which the video cannot be drawn on. It judges
+  the shape as the map draws it, once the overlay is on a map. The likeliest
+  cause is corners in Leaflet.DistortableImage's Z order, `[NW, NE, SW, SE]`;
+  the warning says to swap the last two. The overlay is drawn as before.
 
 ### Fixed
 - The default import is the factory in Vite, esbuild and webpack under

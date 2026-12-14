@@ -183,6 +183,61 @@ for (const build of BUILDS) describe(`corner input (Leaflet ${build.name})`, () 
         } finally { await context.close(); }
     });
 
+    // The warning judges the quad the map draws, in pixels. Web Mercator is not
+    // a linear map of degrees, so over a large span of latitude a quad can be
+    // convex in degrees and folded on the map, or the other way round; judged
+    // in degrees, the first drew a false warning and the second none. The
+    // premise is checked here too, from the map's own latLngToContainerPoint().
+    test('the warning judges the quad as the map draws it, not in degrees', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const warnings = [];
+                const warn = console.warn;
+                console.warn = (...args) => warnings.push(args.join(' '));
+                const map = window.__map;
+                // The turns at the four corners: all one sign when convex.
+                const turns = (points) => points.map((a, i) => {
+                    const b = points[(i + 1) % 4], c = points[(i + 2) % 4];
+                    return Math.sign((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x));
+                });
+                const shapes = {
+                    // bottomLeft is inside the diagonal in degrees, outside on the map.
+                    convexOnTheMap: [[80, 0], [80, 20], [0, 20], [50, 10]],
+                    // topRight is outside the diagonal in degrees, inside on the map.
+                    concaveOnTheMap: [[65, 0], [52, 15], [35, 30], [35, 0]],
+                };
+                const out = {};
+                for (const [name, corners] of Object.entries(shapes)) {
+                    const onMap = turns(corners.map((p) => map.latLngToContainerPoint(p)));
+                    const inDegrees = turns(corners.map(([lat, lng]) => ({ x: lng, y: lat })));
+                    const before = warnings.length;
+                    const layer = new L.DistortableVideoOverlay(window.__videoUrl, corners, { autoplay: false });
+                    const beforeAdd = warnings.length - before;
+                    layer.addTo(map);
+                    out[name] = {
+                        convexOnMap: new Set(onMap).size === 1,
+                        convexInDegrees: new Set(inDegrees).size === 1,
+                        beforeAdd,
+                        warnings: warnings.slice(before),
+                    };
+                    layer.remove();
+                }
+                console.warn = warn;
+                return out;
+            });
+
+            assert.deepEqual([result.convexOnTheMap.convexOnMap, result.convexOnTheMap.convexInDegrees], [true, false], 'precondition');
+            assert.deepEqual([result.concaveOnTheMap.convexOnMap, result.concaveOnTheMap.convexInDegrees], [false, true], 'precondition');
+            assert.deepEqual(result.convexOnTheMap.warnings, [], 'no warning for a quad the map draws convex');
+            assert.equal(result.concaveOnTheMap.warnings.length, 1, 'one warning for a quad the map draws folded');
+            assert.match(result.concaveOnTheMap.warnings[0], /it is not convex/);
+            assert.equal(result.concaveOnTheMap.beforeAdd, 0, 'judged once there is a map to draw on');
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
     // The two-copies setup the README warns about: an app's LatLngBounds from
     // one Leaflet handed to a plugin built on another. Leaflet itself could not
     // read it ("r is not iterable" on 2, an empty box on 1).

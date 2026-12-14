@@ -307,7 +307,9 @@ when `setCorners()` throws.
 
 Corners in the wrong order make a quadrilateral whose edges cross, which no perspective can map
 the video onto. The plugin draws it as before, and warns once in the console; it warns, too, when
-the quadrilateral is not convex. Leaflet.DistortableImage takes its corners in a Z order,
+the quadrilateral is not convex. It judges the shape the map draws, once the overlay is on a map:
+over a large span of latitude, a quadrilateral that is convex in degrees can fold on a Web
+Mercator map, and the other way round. Leaflet.DistortableImage takes its corners in a Z order,
 `[NW, NE, SW, SE]`; swap the last two for this plugin's clockwise order.
 
 ### API

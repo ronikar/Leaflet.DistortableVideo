@@ -369,6 +369,17 @@ const overlayMethods = {
         // The point topLeft is drawn on, which _animateZoom() scales about.
         this._zoomAnchor = target.topLeft;
 
+        // Judged on the points the video is drawn on, not on the degrees: a
+        // map's projection is not linear in latitude, so over a large span a
+        // quad convex in degrees can fold on the map, and the other way round.
+        // A zoom only scales these points, so the answer holds until the
+        // corners or the map's projection change. Warned once each time the
+        // corners go wrong, not on every call: an app that drags a corner
+        // calls setCorners() on every mouse move.
+        const problem = quadProblem(CORNER_NAMES.map((name) => target[name]));
+        if (problem && problem !== this._quadProblem) console.warn(quadWarning(problem));
+        this._quadProblem = problem;
+
         // An identity translate and scale in front of the projection, so that
         // the transform _animateZoom writes has the same list of functions.
         setTransform(this._image, _zoomTransform({ x: 0, y: 0 }, 1, this._projection));
@@ -454,12 +465,6 @@ const overlayMethods = {
 
         this._corners = corners;
         this._bounds = bounds;
-
-        // Once each time the corners go wrong, not on every call: an app that
-        // drags a corner calls setCorners() on every mouse move.
-        const problem = quadProblem(CORNER_NAMES.map((name) => ({ x: corners[name].lng, y: corners[name].lat })));
-        if (problem && problem !== this._quadProblem) console.warn(quadWarning(problem));
-        this._quadProblem = problem;
     },
 
     _getCorners: function (value) {
