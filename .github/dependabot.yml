@@ -1,8 +1,8 @@
 # Dependabot version updates, for the dev dependencies and the actions.
 #
-# Nothing proposed updates before this: alerts sat open for up to three years
-# (babel-traverse, critical, for 853 days) until a manual upgrade, and the
-# actions were bumped by hand. The published package has no dependencies, but
+# Nothing proposed updates before this: alerts sat open for up to 1058 days
+# (ini, high), and the critical babel-traverse one for 853, until a manual
+# upgrade, and the actions were bumped by hand. The published package has no dependencies, but
 # rollup and terser run in the publish job and write the dist/ that ships, so a
 # stale build tool is not just a dev concern here.
 #
