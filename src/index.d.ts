@@ -61,11 +61,8 @@ export function distortableVideoOverlay(
 ): DistortableVideoOverlay;
 
 /**
- * @deprecated Import the named export instead:
- * `import { distortableVideoOverlay } from 'leaflet-distortable-video'`.
- * The package is a UMD bundle, so in Node ESM, and in a `"type": "module"`
- * project built by Vite, esbuild or webpack, the default import is the module
- * object, not this factory, and calling it throws.
+ * The factory, as `require('leaflet-distortable-video').default`. An ES module
+ * that imports the package gets the declarations in index.d.mts instead.
  */
 export default distortableVideoOverlay;
 
@@ -80,24 +77,24 @@ type OverlayStatic = typeof DistortableVideoOverlay;
 // compiler cannot tell that page from a bundled module.
 declare module 'leaflet' {
     /**
-     * Reliably set on `L` only by a `<script>` tag, which reads Leaflet's global
-     * `L`, or after Leaflet 1's `import L from 'leaflet'`. After Leaflet 1's
-     * `import * as L from 'leaflet'` it depends on the bundler: webpack sets it,
-     * but Vite and esbuild production builds leave it undefined, though `vite
-     * dev` hides that. With Leaflet 2's ES module it is always undefined. In a
-     * module, import `distortableVideoOverlay` from 'leaflet-distortable-video'.
+     * Set on `L` by a `<script>` tag, which reads Leaflet's global `L`, and
+     * after Leaflet 1's `import L from 'leaflet'`. After `import * as L from
+     * 'leaflet'`, esbuild leaves it undefined, and so does Vite when Leaflet is
+     * an ES module (Leaflet 2, or 1.9.0 and 1.9.1). Leaflet 2's ES module, as a
+     * browser or Node loads it, never has it. In a module, import
+     * `distortableVideoOverlay` from 'leaflet-distortable-video'.
      */
     function distortableVideoOverlay(
         video: VideoSource, bounds: VideoBounds, options?: DistortableVideoOverlayOptions
     ): OverlayInstance;
 
     /**
-     * Reliably set on `L` only by a `<script>` tag, which reads Leaflet's global
-     * `L`, or after Leaflet 1's `import L from 'leaflet'`. After Leaflet 1's
-     * `import * as L from 'leaflet'` it depends on the bundler: webpack sets it,
-     * but Vite and esbuild production builds leave it undefined, though `vite
-     * dev` hides that. With Leaflet 2's ES module it is always undefined. In a
-     * module, import `DistortableVideoOverlay` from 'leaflet-distortable-video'.
+     * Set on `L` by a `<script>` tag, which reads Leaflet's global `L`, and
+     * after Leaflet 1's `import L from 'leaflet'`. After `import * as L from
+     * 'leaflet'`, esbuild leaves it undefined, and so does Vite when Leaflet is
+     * an ES module (Leaflet 2, or 1.9.0 and 1.9.1). Leaflet 2's ES module, as a
+     * browser or Node loads it, never has it. In a module, import
+     * `DistortableVideoOverlay` from 'leaflet-distortable-video'.
      */
     const DistortableVideoOverlay: OverlayStatic;
     /** The instance type, so `L.DistortableVideoOverlay` works as a type like `L.VideoOverlay`. */
