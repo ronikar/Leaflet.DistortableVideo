@@ -53,9 +53,8 @@
             // the quad has collapsed onto a line and no projective map exists. Left
             // undivided this yields Infinity or NaN, which the browser rejects as a
             // whole - dropping the transform and painting the video at viewport size
-            // in the top-left corner. Rounding to integer pixels makes a thin quad
-            // reach this exactly, so it is reachable by zooming out, not just by
-            // passing degenerate corners.
+            // in the top-left corner. Corners on one parallel or one meridian
+            // reach this exactly, since they project to the same y or x.
             if (!denominator) return null;
 
             a13 = (sumX * dy2 - dx2 * sumY) / denominator;
@@ -154,6 +153,15 @@
         return `translate3d(${tx}px, ${ty}px, ${tz}px)`;
     }
 
+    // Leaflet 1's LatLng constructor takes only (lat, lng), so new L.LatLng([lat,
+    // lng]) throws there, and only its L.latLng() factory accepts every form.
+    // Leaflet 2 removed the factory and its constructor accepts them all instead.
+    // Both hand back an L.LatLng unchanged, so a LatLng corner keeps its identity.
+    // This asks for the factory rather than checking a version.
+    const toLatLng = typeof L.latLng === 'function'
+        ? (value) => L.latLng(value)
+        : (value) => new L.LatLng(value);
+
     // Every method except construction. Both class definitions at the bottom of the
     // file use them unchanged.
     const overlayMethods = {
@@ -170,9 +178,9 @@
             return this;
         },
 
-        // The four corners as given. getBounds() is the axis-aligned hull, which
-        // cannot describe a rotated or distorted quad, so this is the accessor that
-        // round-trips with setCorners().
+        // The four corners, as L.LatLng. getBounds() is the axis-aligned hull,
+        // which cannot describe a rotated or distorted quad, so this is the
+        // accessor that round-trips with setCorners().
         getCorners: function () {
             return this._corners;
         },
@@ -219,26 +227,50 @@
             this._image.style.width = size.x + 'px';
             this._image.style.height = size.y + 'px';
 
-            this._projectVideoOnMap(origin, (point) => {
-                const { x, y } = this._map.latLngToLayerPoint(point);
-                return { x: Math.round(x), y: Math.round(y) };
-            });
+            // Layer points as they are, not rounded to whole pixels as Leaflet 1's
+            // latLngToLayerPoint() rounds them (Leaflet 2's does not). A zoom
+            // scales the drawing, so a rounded corner ended the zoom up to 0.7px
+            // times the zoom scale from where the redraw after it put the corner,
+            // and the video jumped: an axis-aligned box zoomed in 3 levels came
+            // off its corners by 5.6px and jumped by as much at zoomend. These are
+            // the points the zoom scales to exactly.
+            const pixelOrigin = this._map.getPixelOrigin();
+            const target = _getTargetCorners(this._corners,
+                (point) => this._map.project(point).subtract(pixelOrigin));
+
+            this._projection = this._projectVideoOnMap(origin, target);
+            // The point topLeft is drawn on, which _animateZoom() scales about.
+            this._zoomAnchor = target.topLeft;
+
+            // An identity translate and scale in front of the projection, so that
+            // the transform _animateZoom writes has the same list of functions.
+            setTransform(this._image, _zoomTransform({ x: 0, y: 0 }, 1, this._projection));
         },
 
+        // A zoom moves every layer point the same way: it scales by s and shifts,
+        // new = s * old + offset, as it does for Leaflet's own tiles and markers.
+        // So the projection itself stays as it is and only gains a scale and a
+        // translate in front, which the zoom transition interpolates one function
+        // at a time, in step with the map. Writing a new matrix3d here instead made
+        // the browser interpolate between two perspective matrices, a path that
+        // leaves the map's: a near-rectangle drifted ~10px off its corners
+        // mid-zoom, and a trapezoid hundreds of pixels, briefly a sliver.
         _animateZoom: function (e) {
-            const { zoom, center } = e;
-            const origin = this._originRect();
-            if (!origin) return;
+            // Nothing drawn yet, or the container is hidden: _reset() kept the last
+            // good transform, and there is nothing to scale.
+            if (!this._projection || !this._originRect()) return;
 
-            this._projectVideoOnMap(origin, (point) => {
-                const { x, y } = this._map._latLngToNewLayerPoint(point, zoom, center);
-                return { x: Math.round(x), y: Math.round(y) };
-            });
+            const scale = this._map.getZoomScale(e.zoom);
+            const from = this._zoomAnchor;
+            const to = this._map._latLngToNewLayerPoint(this._corners.topLeft, e.zoom, e.center);
+            const offset = { x: to.x - scale * from.x, y: to.y - scale * from.y };
+
+            setTransform(this._image, _zoomTransform(offset, scale, this._projection));
         },
 
-        _projectVideoOnMap: function (origin, pixelicPositionProvider) {
-            const target = _getTargetCorners(this._corners, pixelicPositionProvider);
-
+        // The transform that puts the video on `target`, the corners in layer
+        // pixels, as a CSS transform list.
+        _projectVideoOnMap: function (origin, target) {
             // areSomeCornersEqual only catches coincident corners. A quad can also
             // collapse with all four distinct - three of them collinear - which the
             // projective solver reports by returning null.
@@ -246,7 +278,7 @@
                 ? null
                 : this._projectWithProjectiveMatrix(origin, target);
 
-            setTransform(this._image, projective || this._projectAsRectangle(origin, target));
+            return projective || this._projectAsRectangle(origin, target);
         },
 
         _projectWithProjectiveMatrix: function (origin, target) {
@@ -279,8 +311,20 @@
         // LatLngBounds methods on it - getBounds(), getCenter(), popup placement,
         // map.fitBounds(layer.getBounds()) - all of which threw while this held a
         // plain corners object.
+        //
+        // Each corner is stored as an L.LatLng, in a new object. Corners given as
+        // [lat, lng] or {lat, lng} came back from getCorners() as they were, so
+        // .lat was undefined and .distanceTo() threw, though the types promise
+        // LatLngs. Storing the caller's own object also let a later change to it
+        // move _corners without moving _bounds or redrawing.
         _setCorners: function (value) {
-            const corners = this._getCorners(value);
+            const given = this._getCorners(value);
+            const corners = {
+                topLeft: toLatLng(given.topLeft),
+                topRight: toLatLng(given.topRight),
+                bottomRight: toLatLng(given.bottomRight),
+                bottomLeft: toLatLng(given.bottomLeft)
+            };
 
             this._corners = corners;
             this._bounds = new L.LatLngBounds([
@@ -365,19 +409,25 @@
 
         DistortableVideoOverlay.include(overlayMethods);
         DistortableVideoOverlay.include({
-            // ImageOverlay now wraps the element in a div with overflow:hidden,
-            // which only its own _reset() sizes. This class replaces _reset(), so
-            // the div stays 0x0 and hides the whole video. The video is placed
-            // relative to the pane origin, as on 1.x, so the div must not clip.
+            // From 2.0.0-beta.6 ImageOverlay wraps the element in a div with
+            // overflow:hidden, which only its own _reset() sizes. This class
+            // replaces _reset(), so the div stays 0x0 and hides the whole video.
+            // The video is placed relative to the pane origin, as on 1.x, so the
+            // div must not clip. Betas 1 to 5 have no div and put the video in the
+            // pane directly; 1.2.0 assumed the div and threw here on them, after
+            // the video was already on the map, so the app's code after addTo()
+            // never ran.
             onAdd: function (map) {
                 L.VideoOverlay.prototype.onAdd.call(this, map);
-                this._clip.style.overflow = 'visible';
+                if (this._clip) this._clip.style.overflow = 'visible';
             },
 
-            // leaflet-zoom-animated moved from the video to that div, and only
-            // elements with this class get the zoom transition. _animateZoom()
-            // transforms the video, so without it the video snaps to the end of
-            // the zoom instead of easing with the map.
+            // In 2.0.0-beta.6 leaflet-zoom-animated moved from the video to that
+            // div, and only elements with this class get the zoom transition.
+            // _animateZoom() transforms the video, so without it the video snaps
+            // to the end of the zoom instead of easing with the map. Betas 1 to 5
+            // still put the class on the video, and adding it again changes
+            // nothing.
             _initImage: function () {
                 overlayMethods._initImage.call(this);
                 if (this._zoomAnimated) this._image.classList.add('leaflet-zoom-animated');
@@ -385,6 +435,16 @@
         });
 
         return DistortableVideoOverlay;
+    }
+
+    // Both _reset() and _animateZoom() write this shape. A CSS transition
+    // interpolates two transform lists function by function only when their
+    // functions pair up by type, and two equal matrix3d() stay put. Any other pair
+    // of lists, like two different matrix3d(), is decomposed into perspective,
+    // rotation, skew and scale, and those do not move the corners in step with the
+    // map.
+    function _zoomTransform(offset, scale, projection) {
+        return `${getTranslate3dCssValue(offset.x, offset.y)} scale(${scale}) ${projection}`;
     }
 
     function _getTargetCorners(geographicCorners, pixelicPositionProvider) {

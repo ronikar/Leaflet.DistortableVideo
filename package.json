@@ -1,7 +1,7 @@
 {
   "name": "leaflet-distortable-video",
-  "version": "1.2.0",
-  "description": "Enable to distort videos on Leaflet maps.",
+  "version": "1.2.1",
+  "description": "Leaflet plugin that places a video on the map by any four corners, warped in perspective to fit: rotated, skewed or drone footage. Leaflet 1 and 2.",
   "main": "dist/index.js",
   "types": "src/index.d.ts",
   "files": [
@@ -12,8 +12,9 @@
   "scripts": {
     "build": "rollup -c",
     "prepack": "npm run build",
+    "version": "node tools/stamp-changelog.mjs && git add CHANGELOG.md",
     "typecheck": "tsc -p test/types/tsconfig.json",
-    "test": "npm run typecheck && node --test test/exports.test.mjs test/render.test.mjs test/class.test.mjs",
+    "test": "npm run typecheck && node --test test/exports.test.mjs test/changelog.test.mjs test/render.test.mjs test/class.test.mjs",
     "watch": "rollup -c --watch",
     "demo:video": "node tools/make-demo-video.mjs"
   },
@@ -23,8 +24,15 @@
   },
   "keywords": [
     "leaflet",
+    "leaflet-plugin",
     "video",
-    "maps"
+    "video-overlay",
+    "maps",
+    "perspective",
+    "distort",
+    "corners",
+    "georeference",
+    "drone"
   ],
   "author": "Roni Karilkar",
   "license": "MIT",
@@ -33,7 +41,7 @@
   },
   "homepage": "https://github.com/ronikar/Leaflet.DistortableVideo#readme",
   "peerDependencies": {
-    "leaflet": "^1.0.0 || ^2.0.0-alpha"
+    "leaflet": "^1.1.0 || ^2.0.0-alpha"
   },
   "devDependencies": {
     "@rollup/plugin-terser": "^1.1.0",
