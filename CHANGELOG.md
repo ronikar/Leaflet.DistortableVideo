@@ -25,6 +25,18 @@ recorded here; see the git history.
   Up to 1.2 it threw `ERR_REQUIRE_ESM`, because the UMD build require()s
   Leaflet, which those Node versions cannot do for an ES module. `require()`
   of the plugin still throws there.
+- Corners that are not points throw a `TypeError` that names the corner and
+  the value, such as `DistortableVideoOverlay: the corners have no
+  bottomLeft`. Up to 1.2, `null` threw `Cannot destructure property 'topLeft'
+  of 'value' as it is null`, a missing corner `Cannot read properties of
+  undefined (reading 'lat')` or `r is not iterable`, and a string `Maximum call
+  stack size exceeded`. A `setCorners()` that throws leaves the overlay where
+  it was. Every form of corners accepted before is still accepted.
+- A console warning when the four corners make a quadrilateral whose edges
+  cross, or that is not convex, which the video cannot be drawn on. The
+  likeliest cause is corners in Leaflet.DistortableImage's Z order,
+  `[NW, NE, SW, SE]`; the warning says to swap the last two. The overlay is
+  drawn as before.
 
 ### Fixed
 - The default import is the factory in Vite, esbuild and webpack under

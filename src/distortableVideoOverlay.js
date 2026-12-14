@@ -5,7 +5,7 @@
 import * as L from "leaflet";
 
 import { findProjectiveMatrix } from "./utility/projections";
-import { isCorners, calculateRectangleCorners, getXCoordinates, getYCoordinates, areSomeCornersEqual } from "./utility/corners";
+import { CORNER_NAMES, isCorners, quadProblem, calculateRectangleCorners, getXCoordinates, getYCoordinates, areSomeCornersEqual } from "./utility/corners";
 import { setTransform, setTransformOrigin, projectiveMatrixToCssValue, getScale3dCssValue, getTranslate3dCssValue } from "./utility/css";
 
 // What this Leaflet has under `name`, which may be nothing. It is read through a
@@ -25,6 +25,97 @@ const latLngFactory = optional(L, 'latLng');
 const toLatLng = typeof latLngFactory === 'function'
     ? (value) => latLngFactory(value)
     : (value) => new L.LatLng(value);
+
+const ACCEPTED = 'corners ({topLeft, topRight, bottomRight, bottomLeft}, or an array of four points '
+    + 'clockwise from the top left) or a box (an L.LatLngBounds, or [[south, west], [north, east]])';
+
+// Input the plugin cannot place used to fail deep inside Leaflet, with errors
+// that named its internals rather than the argument: "Cannot destructure
+// property 'topLeft' of 'value' as it is null", "r is not iterable", "Maximum
+// call stack size exceeded". These name what was wrong with it instead.
+function invalid(message) {
+    return new TypeError(`DistortableVideoOverlay: ${message}`);
+}
+
+function describe(value) {
+    if (typeof value === 'function') return 'a function';
+    if (typeof value !== 'object' || value === null) {
+        return typeof value === 'string' ? JSON.stringify(value) : String(value);
+    }
+    let text;
+    try {
+        text = JSON.stringify(value);
+    } catch (error) {
+        // Circular, or holds a BigInt.
+    }
+    if (typeof text !== 'string') return Object.prototype.toString.call(value);
+    return text.length > 80 ? text.slice(0, 77) + '...' : text;
+}
+
+// Leaflet 1's L.latLng() returns null for input it cannot read, and its
+// constructor, like Leaflet 2's, throws for a NaN coordinate. Neither says which
+// corner it was, and a null corner only failed later, on the map. Leaflet
+// 2.0.0-alpha.1 and beta.1 build a LatLng from [NaN, lng] without a word, which
+// then threw from the LatLngBounds around the corners.
+function toCorner(name, value) {
+    let latLng = null;
+    let reason = '';
+    try {
+        latLng = toLatLng(value);
+    } catch (error) {
+        reason = ` (${error.message})`;
+    }
+    if (!latLng || isNaN(latLng.lat) || isNaN(latLng.lng)) {
+        throw invalid(`the ${name} corner is not a point: ${describe(value)}${reason}. `
+            + 'Give an L.LatLng, [lat, lng] or {lat, lng}.');
+    }
+    return latLng;
+}
+
+// Leaflet 2 removed the lowercase factories, so L.latLngBounds() is gone. Its
+// LatLngBounds constructor accepts everything the factory did except an
+// existing LatLngBounds - and Leaflet 1's constructor rejects that too - so this
+// keeps the factory's identity shortcut explicitly. It branches on the input
+// rather than on which Leaflet is loaded, and works on both majors.
+function toLatLngBounds(value) {
+    if (value === null || typeof value !== 'object') throw invalid(`expected ${ACCEPTED}, got ${describe(value)}`);
+
+    // The LatLngBounds of a second Leaflet on the page, as when an app maps
+    // 'leaflet' to the ES module and the plugin reads the global one. Leaflet
+    // cannot read it - "r is not iterable" - and the overlay's own bounds would
+    // be just as foreign to that app's map.fitBounds().
+    if (!(value instanceof L.LatLngBounds) && typeof value.getNorthWest === 'function') {
+        throw invalid('the box is an L.LatLngBounds from a different copy of Leaflet than the one this plugin '
+            + 'extends. Load Leaflet once: see "Leaflet 2 without a bundler" in the README.');
+    }
+
+    let bounds = null;
+    let reason = '';
+    try {
+        bounds = value instanceof L.LatLngBounds ? value : new L.LatLngBounds(value);
+    } catch (error) {
+        reason = ` (${error.message})`;
+    }
+    if (!bounds || !bounds.isValid()) throw invalid(`expected ${ACCEPTED}, got ${describe(value)}${reason}`);
+    return bounds;
+}
+
+// A perspective transform can only put a rectangle onto a convex quad. Corners
+// in the wrong order, such as Leaflet.DistortableImage's Z order, make one
+// whose edges cross, and the video is drawn as a large, wrong shape with no
+// error at all. Every input that does this rendered before as well, so it is a
+// warning, not an exception.
+const QUAD_WARNINGS = {
+    crossed: 'two of its edges cross',
+    concave: 'it is not convex'
+};
+
+function quadWarning(problem) {
+    return `DistortableVideoOverlay: the corners make a quadrilateral that the video cannot be drawn on: `
+        + `${QUAD_WARNINGS[problem]}. Give the corners clockwise from the top left: `
+        + '[topLeft, topRight, bottomRight, bottomLeft]. Leaflet.DistortableImage takes them in a '
+        + 'Z order (NW, NE, SW, SE): swap the last two.';
+}
 
 // Every method except construction. Both class definitions at the bottom of the
 // file use them unchanged.
@@ -182,43 +273,41 @@ const overlayMethods = {
     // LatLngs. Storing the caller's own object also let a later change to it
     // move _corners without moving _bounds or redrawing.
     _setCorners: function (value) {
+        // Everything that can throw comes before anything is stored, so corners
+        // that are rejected leave the layer where it was.
         const given = this._getCorners(value);
-        const corners = {
-            topLeft: toLatLng(given.topLeft),
-            topRight: toLatLng(given.topRight),
-            bottomRight: toLatLng(given.bottomRight),
-            bottomLeft: toLatLng(given.bottomLeft)
-        };
+        const corners = {};
+        for (const name of CORNER_NAMES) corners[name] = toCorner(name, given[name]);
+        const bounds = new L.LatLngBounds(CORNER_NAMES.map((name) => corners[name]));
 
         this._corners = corners;
-        this._bounds = new L.LatLngBounds([
-            corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft
-        ]);
+        this._bounds = bounds;
+
+        // Once each time the corners go wrong, not on every call: an app that
+        // drags a corner calls setCorners() on every mouse move.
+        const problem = quadProblem(CORNER_NAMES.map((name) => ({ x: corners[name].lng, y: corners[name].lat })));
+        if (problem && problem !== this._quadProblem) console.warn(quadWarning(problem));
+        this._quadProblem = problem;
     },
 
     _getCorners: function (value) {
+        if (value === null || typeof value !== 'object') throw invalid(`expected ${ACCEPTED}, got ${describe(value)}`);
         if (isCorners(value)) return value;
         if (this._isPointArray(value)) return this._pointArrayToCorners(value);
+
+        // Some of the four but not all, as from a typo or a lookup that came
+        // back undefined. Read as a box, that threw "Cannot read properties of
+        // undefined (reading 'lat')" on Leaflet 1 and "r is not iterable" on 2.
+        const missing = CORNER_NAMES.filter((name) => !value[name]);
+        if (missing.length < CORNER_NAMES.length) {
+            throw invalid(`the corners have no ${missing.join(' or ')}. `
+                + 'They need all four: topLeft, topRight, bottomRight and bottomLeft.');
+        }
         return this._boundsToCorners(value);
     },
 
-    _boundsToCorners: function (bounds) {
-        // The LatLngBounds of a second Leaflet on the page, as when an app maps
-        // 'leaflet' to the ES module and the plugin reads the global one. Leaflet
-        // cannot read it - "r is not iterable" - and the overlay's own bounds would
-        // be just as foreign to that app's map.fitBounds().
-        if (bounds && !(bounds instanceof L.LatLngBounds) && typeof bounds.getNorthWest === 'function') {
-            throw new TypeError('DistortableVideoOverlay: the box is an L.LatLngBounds from a different copy of '
-                + 'Leaflet than the one this plugin extends. Load Leaflet once: see "Leaflet 2 without a bundler" '
-                + 'in the README.');
-        }
-
-        // Leaflet 2 removed the lowercase factories, so L.latLngBounds() is gone.
-        // Its LatLngBounds constructor accepts everything the factory did except an
-        // existing LatLngBounds - and Leaflet 1's constructor rejects that too - so
-        // keep the factory's identity shortcut explicitly. This branches on the
-        // input rather than on which Leaflet is loaded, and works on both majors.
-        bounds = bounds instanceof L.LatLngBounds ? bounds : new L.LatLngBounds(bounds);
+    _boundsToCorners: function (value) {
+        const bounds = toLatLngBounds(value);
 
         return {
             topLeft: bounds.getNorthWest(),

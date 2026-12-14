@@ -294,6 +294,15 @@ A point can be an `L.LatLng`, a `[lat, lng]` array or a `{ lat, lng }` object. A
 four points is always read as corners, not as a box. A longer array uses its first four, and a
 shorter one is a box.
 
+Corners that are not points, such as `null`, three named corners of four, or `['north', 'east']`,
+throw a `TypeError` that names the corner and what it was given. The overlay keeps its corners
+when `setCorners()` throws.
+
+Corners in the wrong order make a quadrilateral whose edges cross, which no perspective can map
+the video onto. The plugin draws it as before, and warns once in the console; it warns, too, when
+the quadrilateral is not convex. Leaflet.DistortableImage takes its corners in a Z order,
+`[NW, NE, SW, SE]`; swap the last two for this plugin's clockwise order.
+
 ### API
 
 #### `distortableVideoOverlay(video, corners, options?)` and `new DistortableVideoOverlay(video, corners, options?)`
