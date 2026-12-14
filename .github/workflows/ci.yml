@@ -9,10 +9,16 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  # Whether the committed dist/ is what a clean build makes does not depend on
+  # the browser, so it runs once rather than in every leg of the matrix below.
+  dist:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Nothing here pushes, so the token is not left in .git/config for the
+          # rest of the job - every package install script included - to read.
+          persist-credentials: false
 
       # Same major as the publish workflow: that one rebuilds dist/ via prepack,
       # so verifying the committed dist on a different Node would be checking a
@@ -30,17 +36,64 @@ jobs:
       # check the repo has been missing: it catches a stale dist, and it catches
       # line-ending drift between a contributor's checkout and this runner -
       # both of which have shipped to npm before now.
+      #
+      # git status rather than git diff, which ignores untracked files: a build
+      # that starts emitting a new file under dist/ would otherwise pass here and
+      # then ship in the tarball without being committed.
       - name: dist matches a clean build
         run: |
-          if ! git diff --quiet; then
+          if [ -n "$(git status --porcelain)" ]; then
             echo "::error::dist/ differs from a clean build - run 'npm run build' and commit the result"
-            git --no-pager diff --stat
+            git status --short
             exit 1
           fi
 
+  # The plugin's whole output is a matrix3d transform on a <video>, which is
+  # exactly where browser engines differ, so the suite runs in all three that
+  # Playwright drives. These legs test the committed dist/; the dist job above
+  # is what says it matches the source.
+  test:
+    # Pinned, not ubuntu-latest. On the Ubuntu 26.04 image that ubuntu-latest
+    # became, Playwright 1.66's WebKit loads the test video (readyState 4,
+    # not paused) but its time never advances, in every build, on two runs in a
+    # row, while Chromium and Firefox pass there. On 24.04, the base of
+    # Playwright's own noble image, WebKit passed 9 runs of 9. Move this on when
+    # Playwright supports 26.04.
+    runs-on: ubuntu-24.04
+    # A hung browser would otherwise hold the runner for the 6-hour default.
+    timeout-minutes: 15
+    strategy:
+      # Let every engine finish: whether a failure is specific to one engine is
+      # the first thing to know about it.
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    # Named once for the whole leg, so the engine installed below is the one the
+    # suite launches (test/helpers/browser.mjs reads BROWSER), and the run
+    # scripts read a variable rather than having an expression pasted into them.
+    env:
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
       # The render tests drive a real browser: the plugin's whole job is a CSS
       # transform, and jsdom has no layout, so map.getSize() would be 0x0 and
-      # every geometry assertion meaningless.
-      - run: npx playwright install --with-deps chromium
+      # every geometry assertion meaningless. --with-deps adds the system
+      # libraries each engine needs, GStreamer's codecs for WebKit's <video>
+      # among them.
+      - run: npx playwright install --with-deps "$BROWSER"
 
+      # The whole of npm test, typecheck and vm export tests included: those take
+      # under a second, and one command everywhere means a contributor's
+      # 'BROWSER=webkit npm test' is exactly what this leg runs. CI=true, which
+      # GitHub sets, makes a missing browser fail rather than skip.
       - run: npm test

@@ -37,14 +37,56 @@ npm test
 
 `npm test` type-checks the declarations in `src/index.d.ts` against `test/types/api.ts`, then runs
 the Node tests in `test/`. The browser suites (`render.test.mjs` and `class.test.mjs`) load
-`test/fixtures/overlay.html` in Playwright's Chromium once for each Leaflet build in `BUILDS` in
-`test/helpers/browser.mjs`, from the copies vendored in `examples/vendor/`. Without a browser
-they are skipped, except with `CI=1` set, where a missing browser fails the run. Use
-`CI=1 npm test` to be sure nothing was skipped.
+`test/fixtures/overlay.html` in Playwright's Chromium, or the engine `BROWSER` names, once for
+each Leaflet build in `BUILDS` in `test/helpers/browser.mjs`, from the copies vendored in
+`examples/vendor/`. Without a browser they are skipped, except with `CI=1` set, where a missing
+browser fails the run. Use `CI=1 npm test` to be sure nothing was skipped.
 
 To test against another Leaflet build, put its files in `examples/vendor/` under the names the
 fixture's `?leaflet=` switch expects (see the comment in `test/fixtures/overlay.html`) and add one
 line to `BUILDS`.
+
+### Firefox and WebKit
+CI runs the browser suites in Chromium, Firefox and WebKit, because the plugin's whole output is
+a `matrix3d` transform on a `<video>`, which is where engines differ. To run them in another one:
+
+```sh
+npx playwright install firefox    # or webkit
+BROWSER=firefox CI=1 npm test
+```
+
+`BROWSER` takes `chromium` (the default), `firefox` or `webkit`. Any other value stops the run
+rather than falling back to Chromium, so a typo cannot pass a Chromium run off as another engine.
+xdg-open and Python's `webbrowser` read `BROWSER` as a command for opening URLs, so a shell may
+already set it: unset it for `npm test`, or name the engine.
+
+### The newest Leaflet 2
+A weekly workflow (`.github/workflows/leaflet-next.yml`) also runs the browser suites against the
+newest Leaflet 2 release on npm, so a release that breaks the plugin is found before users find
+it. To do the same locally:
+
+```sh
+LEAFLET_NEXT=$(node tools/fetch-leaflet-next.mjs) npm test
+LEAFLET_NEXT=$(node tools/fetch-leaflet-next.mjs 2.0.0-beta.5) npm test    # a given release
+```
+
+`tools/fetch-leaflet-next.mjs` puts that release's files in `examples/vendor/` under git-ignored
+names and prints its version, and `LEAFLET_NEXT` adds it to `BUILDS`. Vendoring a release for
+good is still its files plus a line in `BUILDS`, as above.
+
+## Changelog
+Each change worth telling users about gets its line in `CHANGELOG.md` as it lands, under a
+heading for the next version, written with an em dash:
+
+```
+## x.y.z — Unreleased
+```
+
+`npm version` replaces `Unreleased` with the date (UTC) in its "Publish x.y.z" commit, through
+`tools/stamp-changelog.mjs`, and stops the release when that heading is missing or lists nothing.
+`npm test` checks that the version in `package.json` has a dated entry, which catches a release
+made with `--ignore-scripts`. The rest of the release steps are in the header of
+`.github/workflows/npm-publish.yml`.
 
 ## Running the examples offline
 The examples have no network dependencies. Leaflet, `leaflet-rotate-map` and the marker icons are

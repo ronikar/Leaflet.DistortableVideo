@@ -4,6 +4,10 @@ All notable changes to `leaflet-distortable-video`. The project follows
 [semantic versioning](https://semver.org/). Releases before 1.0.0 are not
 recorded here; see the git history.
 
+Changes are recorded as they land, under a `## <next version> — Unreleased`
+heading. `npm version` puts the release date in its place, and stops a release
+that has no such heading.
+
 ## 1.2.1 — Unreleased
 
 ### Fixed
@@ -66,6 +70,15 @@ recorded here; see the git history.
   options.
 - Building, testing and the demo tools moved to CONTRIBUTING.md, which notes
   that working on the repository needs Node 20 or newer.
+
+### Maintenance
+- Publishing checks what it ships: it runs only from master, only on the commit
+  tagged with the version, and tests the same build it packs.
+- `npm version` dates the release's entry in this changelog, and will not
+  release without one.
+- CI runs the browser suites in Chromium, Firefox and WebKit, and weekly against
+  the newest Leaflet 2 on npm. Dependabot proposes updates to the dev
+  dependencies and actions weekly.
 
 ## 1.2.0 — 2026-12-13
 

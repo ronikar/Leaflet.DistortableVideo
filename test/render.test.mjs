@@ -62,12 +62,24 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
     // _animateZoom's transform lands at once: the overlay snaps to the new zoom
     // while the map is still easing towards it. Judged by the video's drawn box
     // in each frame, so it holds however the easing is arranged.
+    //
+    // Frames can be too far apart to judge by. Leaflet's curve takes the overlay
+    // through the middle 80% of its growth in about 145ms, and a page that stalls
+    // for longer than that between two frames sees it jump even though it eased.
+    // WebKit on Linux did that once in 66 runs. A jump between frames SPARSE or
+    // more apart is therefore no evidence either way, and that zoom is tried
+    // again, up to three times. A jump between frames closer than that is the
+    // snap, and fails at once.
     test('an animated zoom eases the overlay and ends on its corners', async (t) => {
         if (browser.unavailable) return t.skip(browser.unavailable);
+        const SPARSE = 100; // ms
         const { context, page } = await open(build, 'shape=corners');
         try {
-            const run = await page.evaluate(() => new Promise((resolve) => {
+            // `restart` is the zoom a retry goes back to first, without animating.
+            const zoomIn = (restart) => page.evaluate((restart) => new Promise((resolve) => {
                 const map = window.__map, video = window.__layer.getElement(), container = map.getContainer();
+                if (restart !== null) map.setZoom(restart, { animate: false });
+                const from = map.getZoom();
                 const frames = [];
                 let ended = false, after = 0;
                 const sample = () => {
@@ -78,32 +90,43 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
                             || !!container.querySelector('.leaflet-zoom-anim'),
                         computed: cs.transform, inline: video.style.transform,
                         transition: `${cs.transitionProperty} ${cs.transitionDuration}`,
-                        width: r.width, height: r.height,
+                        width: r.width, height: r.height, time: performance.now(),
                     });
-                    if (ended && ++after > 3) return resolve({ frames });
+                    if (ended && ++after > 3) return resolve({ from, frames });
                     requestAnimationFrame(sample);
                 };
                 map.once('zoomend', () => { ended = true; });
-                setTimeout(() => resolve({ frames, timedOut: true }), 5000);
+                setTimeout(() => resolve({ from, frames, timedOut: true }), 5000);
                 sample();
-                map.setZoom(map.getZoom() + 1, { animate: true });
-            }));
+                map.setZoom(from + 1, { animate: true });
+            }), restart);
 
-            const { frames } = run;
-            assert.ok(!run.timedOut, 'zoomend must fire');
-            assert.ok(frames.some((f) => f.animating), 'precondition: the map ran an animated zoom');
+            let run = null, frames, start, end, between, gap;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                run = await zoomIn(run && run.from);
+                ({ frames } = run);
+                assert.ok(!run.timedOut, 'zoomend must fire');
+                assert.ok(frames.some((f) => f.animating), 'precondition: the map ran an animated zoom');
 
-            const broken = frames.filter((f) => /NaN|Infinity/.test(f.computed + f.inline));
-            assert.deepEqual(broken, [], 'no frame may carry a non-finite transform');
+                const broken = frames.filter((f) => /NaN|Infinity/.test(f.computed + f.inline));
+                assert.deepEqual(broken, [], 'no frame may carry a non-finite transform');
 
-            const start = frames[0].width, end = frames[frames.length - 1].width;
-            assert.ok(end > start * 1.5, `precondition: zooming in grows the overlay (${start} -> ${end})`);
-            const margin = (end - start) * 0.1;
-            const between = frames.filter((f) => f.width > start + margin && f.width < end - margin);
+                start = frames[0].width; end = frames[frames.length - 1].width;
+                assert.ok(end > start * 1.5, `precondition: zooming in grows the overlay (${start} -> ${end})`);
+                const margin = (end - start) * 0.1;
+                between = frames.filter((f) => f.width > start + margin && f.width < end - margin);
+                if (between.length > 0) break;
+
+                // With nothing in the band, the frames before and after the jump.
+                const after = frames.findIndex((f) => f.width >= end - margin);
+                gap = Math.round(frames[after].time - frames[after - 1].time);
+                if (gap < SPARSE) break;
+            }
             const transitions = [...new Set(frames.filter((f) => f.animating).map((f) => f.transition))];
             assert.ok(between.length > 0,
                 `the overlay must ease between ${Math.round(start)}px and ${Math.round(end)}px wide, not jump; `
-                + `widths seen: ${frames.map((f) => Math.round(f.width)).join(', ')}; `
+                + `widths seen: ${frames.map((f) => Math.round(f.width)).join(', ')}, `
+                + `jumping between frames ${gap}ms apart; `
                 + `video transition while animating: ${transitions.join(' | ')}`);
 
             for (const [i, error] of (await cornerErrors(page)).entries()) {
