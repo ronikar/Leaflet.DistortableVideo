@@ -172,47 +172,22 @@ npm install leaflet leaflet-distortable-video
 Import the plugin's named exports: the factory `distortableVideoOverlay` and the class
 `DistortableVideoOverlay`, which extends `L.VideoOverlay`.
 
-Leaflet 1:
+Leaflet 2's package is an ES module with named exports only, and `npm install leaflet` still
+installs Leaflet 1, so for Leaflet 2 ask for the beta:
+
+```sh
+npm install leaflet@beta leaflet-distortable-video
+```
+
+The same code works on both majors:
 
 ```js
 import 'leaflet/dist/leaflet.css';
 import * as L from 'leaflet';
 import { distortableVideoOverlay } from 'leaflet-distortable-video';
 
-const map = new L.Map('map').setView([22, -115], 4);
-
-const corners = {
-  topLeft: new L.LatLng(24.169729, -133.16373),
-  topRight: new L.LatLng(37.034354, -107.182968),
-  bottomRight: new L.LatLng(21.477765, -96.83627),
-  bottomLeft: new L.LatLng(6.98185, -122.817032)
-};
-
+// `map` and `corners` as in the quick start.
 distortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
-```
-
-Leaflet 2, whose package is an ES module with named exports only. `npm install leaflet` still
-installs Leaflet 1, so ask for the beta:
-
-```sh
-npm install leaflet@beta leaflet-distortable-video
-```
-
-```js
-import 'leaflet/dist/leaflet.css';
-import { Map, LatLng } from 'leaflet';
-import { DistortableVideoOverlay } from 'leaflet-distortable-video';
-
-const map = new Map('map').setView([22, -115], 4);
-
-const corners = {
-  topLeft: new LatLng(24.169729, -133.16373),
-  topRight: new LatLng(37.034354, -107.182968),
-  bottomRight: new LatLng(21.477765, -96.83627),
-  bottomLeft: new LatLng(6.98185, -122.817032)
-};
-
-new DistortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
 ```
 
 A default import (`import distortableVideoOverlay from 'leaflet-distortable-video'`) is the factory.
@@ -231,15 +206,8 @@ plugin. Edge cases (Node 16/18 with Leaflet 2, esbuild custom conditions) are in
 The corners can be given in three forms:
 
 ```js
-var map = new L.Map('map').setView([22, -115], 4);
-
-// Named corners.
-L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', {
-  topLeft: new L.LatLng(24.169729, -133.16373),
-  topRight: new L.LatLng(37.034354, -107.182968),
-  bottomRight: new L.LatLng(21.477765, -96.83627),
-  bottomLeft: new L.LatLng(6.98185, -122.817032)
-}, { muted: true }).addTo(map);
+// Named corners: { topLeft, topRight, bottomRight, bottomLeft }, as in the quick start.
+L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', corners, { muted: true }).addTo(map);
 
 // An array of four points, clockwise from the top-left:
 // [topLeft, topRight, bottomRight, bottomLeft].
@@ -306,8 +274,6 @@ Everything else comes from `L.VideoOverlay` unchanged, for example `getElement()
 `setOpacity()`, `setZIndex()`, `bringToFront()`, `bringToBack()`, popups and the `load` event.
 
 ```js
-var map = new L.Map('map').setView([22, -115], 4);
-
 var overlay = L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]], {
   muted: true
 }).addTo(map);
@@ -336,12 +302,7 @@ in place of `leaflet.js`:
 ```js
 var map = new L.Map('map', { rotate: true }).setView([22, -115], 4);
 
-L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', [
-  [24.169729, -133.16373],
-  [37.034354, -107.182968],
-  [21.477765, -96.83627],
-  [6.98185, -122.817032]
-], { muted: true, opacity: 0.8 }).addTo(map);
+L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
 
 map.setBearing(45);
 ```
