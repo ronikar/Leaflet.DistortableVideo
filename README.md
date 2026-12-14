@@ -1,5 +1,19 @@
 # Leaflet.DistortableVideo
-Enable to distort videos on Leaflet maps. Leaflet.DistortableVideo allows for perspective distortions of images, client-side, using CSS3 transformations in the DOM.
+A Leaflet plugin that places a video on the map by its **four corners**.
+
+Leaflet's own `L.VideoOverlay` can only stretch a video over a north-up rectangle.
+`L.DistortableVideoOverlay` takes any four corners and warps the video in perspective to
+fit them, so rotated, skewed or obliquely filmed footage (drone flights, satellite
+time-lapses, fixed cameras) lines up with the map where it was recorded. The warp is a
+single CSS 3D transform, so the video keeps playing smoothly while the map pans and zooms.
+
+* Corners as named points, a clockwise array, or a plain `LatLngBounds`
+* Works with Leaflet 1 and Leaflet 2 (2.0 alpha and beta) from the same build
+* No dependencies besides Leaflet; TypeScript declarations included
+
+See the [changelog](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/CHANGELOG.md)
+for what each release changed. To build, test or run the examples from a checkout, see
+[CONTRIBUTING.md](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/CONTRIBUTING.md).
 
 ## Demo
 **https://ronikar.github.io/Leaflet.DistortableVideo/examples/**
@@ -13,221 +27,323 @@ Enable to distort videos on Leaflet maps. Leaflet.DistortableVideo allows for pe
 | [`leaflet2.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/leaflet2.html) | 2.0.0-beta.6 | Side by side against stock `L.VideoOverlay` |
 
 ## Requirements
-### Dependancies
-* Leaflet 1.x or 2.x — the same build supports both, see [Leaflet 2](#leaflet-2)
+* **Leaflet 1.1 or later** (1.1.0 added `L.VideoOverlay`), or **Leaflet 2.0 alpha or beta**. The
+  same build supports both; see [Leaflet 2](#leaflet-2). The tests run on 1.9.4, 2.0.0-alpha.1,
+  2.0.0-beta.1 and 2.0.0-beta.6. Some `L.VideoOverlay` features arrived later in Leaflet 1: a
+  `<video>` element as the source in 1.2, the `className` option in 1.6, `muted` in 1.7 and
+  `playsInline` in 1.8.
+* A browser that supports CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit)
+  and [`matrix3d()`](https://developer.mozilla.org/en-US/docs/Web/CSS/transform-function/matrix3d).
+  Every current browser does.
+* For TypeScript on Leaflet 1, also `@types/leaflet`; see [TypeScript](#typescript).
 
-### Browser Compatibility
-Your browser must support the next features
-* object-fit for video element - https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit
-* matrix3d() - https://developer.mozilla.org/en-US/docs/Web/CSS/transform-function/matrix3d
+## Quick start
+A complete page that loads everything from a CDN:
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-distortable-video@1/dist/index.min.js"></script>
+  <style>#map { height: 500px; }</style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    var map = new L.Map('map').setView([22, -115], 4);
+    new L.TileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    // The ground the clip covers. The clip is stored 30° off north-up, and
+    // these corners turn it back into place.
+    var corners = {
+      topLeft: new L.LatLng(24.169729, -133.16373),
+      topRight: new L.LatLng(37.034354, -107.182968),
+      bottomRight: new L.LatLng(21.477765, -96.83627),
+      bottomLeft: new L.LatLng(6.98185, -122.817032)
+    };
+
+    var overlay = L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', corners, {
+      muted: true,
+      opacity: 0.8
+    }).addTo(map);
+  </script>
+</body>
+</html>
+```
+
+`examples/media/pacific-rotated.mp4` is the demo clip in this repository, so that path works for a
+page served from the root of a checkout. Use your own video's URL anywhere else. The corners are the
+clip's real footprint, from
+[`examples/media/pacific-rotated.json`](https://github.com/ronikar/Leaflet.DistortableVideo/blob/master/examples/media/pacific-rotated.json).
+
+> **Pass `muted: true` for the video to autoplay.** This is a Leaflet caveat, not one of this
+> plugin's: Chrome blocks autoplay unless the video is muted, and Leaflet's `L.VideoOverlay`
+> defaults to `autoplay: true` but `muted: false`, so in Chrome the video stays on its first frame.
+> The `muted` option arrived in Leaflet 1.7. On 1.1 to 1.6, set `overlay.getElement().muted = true`
+> right after `addTo(map)`.
+
+The snippets in this README use `new L.Map(...)` and `new L.LatLng(...)` rather than `L.map(...)` and
+`L.latLng(...)`, because Leaflet 2 removed the lowercase factories and the constructors work on both
+majors. `L.distortableVideoOverlay(...)` is this plugin's own factory and is there on both.
 
 ## Usage
 
-### Setup
-
-```sh
-npm install leaflet-distortable-video
-```
-
-The plugin gives you a factory and the class it constructs, following Leaflet's own convention:
-
-| | | |
-| --- | --- | --- |
-| `distortableVideoOverlay(video, corners, options)` | factory | returns a new overlay |
-| `DistortableVideoOverlay` | class | use with `new`, extends `L.VideoOverlay` |
-
-Both are named exports, and both are also registered on `L`.
-
-Import them by name — this works under every bundler and in Node:
-
-```js
-import L from 'leaflet';
-import { distortableVideoOverlay, DistortableVideoOverlay } from 'leaflet-distortable-video';
-
-distortableVideoOverlay(videoUrl, corners, { opacity: 0.8 }).addTo(map);
-new DistortableVideoOverlay(videoUrl, corners, { opacity: 0.8 }).addTo(map);
-```
-
-> There is also a default export, but do not rely on it. The package is UMD, so under native Node
-> ESM the default resolves to `module.exports` — an object, not the factory — and calling it throws.
-> Bundlers unwrap it, Node does not. Use the named imports.
-
-With a `<script>` tag, load Leaflet first and the plugin registers itself on `L`:
+### With a `<script>` tag
+Load Leaflet first, then the plugin, which registers `L.distortableVideoOverlay` and
+`L.DistortableVideoOverlay` on the global `L`. The [quick start](#quick-start) does this for
+Leaflet 1. For Leaflet 2, load its `leaflet-global.js`, the build that still sets the global `L`,
+and keep the rest of the page as it is:
 
 ```html
-<script src="leaflet.js"></script>
-<script src="node_modules/leaflet-distortable-video/dist/index.min.js"></script>
-<script>
-  L.distortableVideoOverlay(videoUrl, corners, { opacity: 0.8 }).addTo(map);
-  new L.DistortableVideoOverlay(videoUrl, corners, { opacity: 0.8 }).addTo(map);
-</script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@2.0.0-beta.6/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@2.0.0-beta.6/dist/leaflet-global.js"></script>
+<script src="https://unpkg.com/leaflet-distortable-video@1/dist/index.min.js"></script>
 ```
 
-> `L.distortableVideoOverlay` and `L.DistortableVideoOverlay` are unavailable when Leaflet resolves
-> as an ES module — use the package's exports instead.
+`@1` is the newest 1.x release. To pin an exact version, use for example `@1.2.1`. jsDelivr serves the
+same file at `https://cdn.jsdelivr.net/npm/leaflet-distortable-video@1/dist/index.min.js`, and an
+installed copy is at `node_modules/leaflet-distortable-video/dist/index.min.js`.
 
-### distortableVideoOverlay(videoUrl, corners, options)
+### With a bundler
+```sh
+npm install leaflet leaflet-distortable-video
+```
 
-Specify the video URL or videoElement, four corner points, and any `L.VideoOverlay` options,
-for example:
+Import the plugin's named exports: the factory `distortableVideoOverlay` and the class
+`DistortableVideoOverlay`, which extends `L.VideoOverlay`.
+
+Leaflet 1:
 
 ```js
-var corners= {
-            topLeft: L.latLng([30,-129]),
-            topRight: L.latLng([32,-100]),
-            bottomRight: L.latLng([13,-97]),
-            bottomLeft: L.latLng([13,-130])
+import 'leaflet/dist/leaflet.css';
+import * as L from 'leaflet';
+import { distortableVideoOverlay } from 'leaflet-distortable-video';
+
+const map = new L.Map('map').setView([22, -115], 4);
+
+const corners = {
+  topLeft: new L.LatLng(24.169729, -133.16373),
+  topRight: new L.LatLng(37.034354, -107.182968),
+  bottomRight: new L.LatLng(21.477765, -96.83627),
+  bottomLeft: new L.LatLng(6.98185, -122.817032)
 };
 
-let layer = L.distortableVideoOverlay("examples/media/pacific-rotated.mp4", corners, {
-  opacity: 0.8
+distortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
+```
+
+Leaflet 2, whose package is an ES module with named exports only. `npm install leaflet` still
+installs Leaflet 1, so ask for the beta:
+
+```sh
+npm install leaflet@beta leaflet-distortable-video
+```
+
+```js
+import 'leaflet/dist/leaflet.css';
+import { Map, LatLng } from 'leaflet';
+import { DistortableVideoOverlay } from 'leaflet-distortable-video';
+
+const map = new Map('map').setView([22, -115], 4);
+
+const corners = {
+  topLeft: new LatLng(24.169729, -133.16373),
+  topRight: new LatLng(37.034354, -107.182968),
+  bottomRight: new LatLng(21.477765, -96.83627),
+  bottomLeft: new LatLng(6.98185, -122.817032)
+};
+
+new DistortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
+```
+
+Use the named imports, not these:
+
+* **The default import.** `import distortableVideoOverlay from 'leaflet-distortable-video'` is the
+  module object, not the factory, in Node's ESM and in Vite, esbuild and webpack whenever the app's
+  `package.json` has `"type": "module"`, as every create-vite template does. Calling it throws. It is
+  kept so that existing code still compiles, and the types mark it `@deprecated`.
+* **`L.distortableVideoOverlay` and `L.DistortableVideoOverlay` on an imported `L`.** They are
+  registered for `<script>` tags. After `import * as L from 'leaflet'` they type-check, but Vite and
+  esbuild production builds leave them `undefined`, even where `vite dev` shows them working.
+  Leaflet 2's ES module never has them.
+
+The package is a UMD bundle, so a `<script>` tag, CommonJS `require()` and AMD can all load it.
+
+### Corners
+The corners can be given in three forms:
+
+```js
+var map = new L.Map('map').setView([22, -115], 4);
+
+// Named corners.
+L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', {
+  topLeft: new L.LatLng(24.169729, -133.16373),
+  topRight: new L.LatLng(37.034354, -107.182968),
+  bottomRight: new L.LatLng(21.477765, -96.83627),
+  bottomLeft: new L.LatLng(6.98185, -122.817032)
+}, { muted: true }).addTo(map);
+
+// An array of four points, clockwise from the top-left:
+// [topLeft, topRight, bottomRight, bottomLeft].
+L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', [
+  [24.169729, -133.16373],
+  [37.034354, -107.182968],
+  [21.477765, -96.83627],
+  [6.98185, -122.817032]
+], { muted: true }).addTo(map);
+
+// A north-up box, as L.VideoOverlay takes it: an L.LatLngBounds, or [[south, west], [north, east]].
+L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]], {
+  muted: true
 }).addTo(map);
 ```
 
-`topLeft`, `topRight`, `bottomLeft` and `bottomRight` are instances of `L.LatLng`, corresponding
-to the locations of the corners of the video. `corners` can be also `L.LatlngBounds` in factory method.
+A point can be an `L.LatLng`, a `[lat, lng]` array or a `{ lat, lng }` object. An array of exactly
+four points is always read as corners, not as a box. A longer array uses its first four, and a
+shorter one is a box.
 
-`Corners` can be also array of points. The order of the points is `topLeft`, `topRight`, `bottomRight` and `bottomLeft`.
+### API
+
+#### `distortableVideoOverlay(video, corners, options?)` and `new DistortableVideoOverlay(video, corners, options?)`
+* `video`: a URL; an array of URLs, one `<source>` each, of which the browser plays the first it
+  can; or a `<video>` element. Leaflet uses an element you pass as it is, and applies the
+  `autoplay`, `loop`, `muted` and `playsInline` options only to a video it creates itself.
+* `corners`: one of the forms under [Corners](#corners).
+* `options`: the `L.VideoOverlay` options, unchanged: `opacity`, `autoplay` (default `true`),
+  `loop` (default `true`), `muted` (default `false`, see the [quick start](#quick-start)),
+  `playsInline`, `controls` (Leaflet 2 only), `className`, `interactive`, `zIndex` and the rest.
+  The one exception is `keepAspectRatio`, which has no effect: the video always fills its four
+  corners.
+
+#### `setCorners(corners)`
+Moves the video onto new corners, named or a four-point array. Returns the overlay.
+
+#### `setBounds(bounds)`
+Moves the video onto a north-up box, an `L.LatLngBounds` or `[[south, west], [north, east]]`.
+Returns the overlay.
+
+#### `getCorners()`
+Returns `{ topLeft, topRight, bottomRight, bottomLeft }`, each an `L.LatLng`, whatever form the
+corners were given in. This is what round-trips with `setCorners()`. The object is the overlay's
+own, so changing the one you passed in afterwards does not affect it.
+
+#### `getBounds()`
+Inherited from Leaflet: the axis-aligned `L.LatLngBounds` around the corners, which is what
+`map.fitBounds()` needs. It cannot describe a rotated or distorted quad; `getCorners()` can.
+
+Everything else comes from `L.VideoOverlay` unchanged, for example `getElement()` (the `<video>`),
+`setOpacity()`, `setZIndex()`, `bringToFront()`, `bringToBack()`, popups and the `load` event.
 
 ```js
-var topLeft = L.latLng([30, -129]);
-var topRight = L.latLng([32, -100]);
-var bottomRight = L.latLng([13, -97]);
-var bottomLeft = L.latLng([13, -130]);
-var corners = [topLeft, topRight, bottomRight, bottomLeft];
+var map = new L.Map('map').setView([22, -115], 4);
 
-let layer = L.distortableVideoOverlay("examples/media/pacific-rotated.mp4", corners, {
-  opacity: 0.8
+var overlay = L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]], {
+  muted: true
 }).addTo(map);
-```
 
-### setCorners(corners)
+// Narrow the top edge, as a camera looking north at an angle would see it.
+overlay.setCorners([[32, -124], [32, -106], [13, -100], [13, -130]]);
 
-This function enables to relocate the video on the map, for example: 
+var corners = overlay.getCorners();
+console.log(corners.topLeft.distanceTo(corners.topRight)); // in metres
 
-```js
-var corners= {
-            topLeft: L.latLng([30,-129]),
-            topRight: L.latLng([32,-100]),
-            bottomRight: L.latLng([13,-97]),
-            bottomLeft: L.latLng([13,-130])
-};
-
-overlay.setCorners(corners);
-```
-
-### getCorners() and getBounds()
-
-`getCorners()` returns the four corners as given, which is what round-trips with
-`setCorners()`. `getBounds()` is inherited from Leaflet and returns their
-axis-aligned `LatLngBounds` - useful for `map.fitBounds(overlay.getBounds())`,
-but it cannot describe a rotated or distorted quad.
-
-```js
-overlay.getCorners(); // { topLeft, topRight, bottomRight, bottomLeft }
+// Back to the north-up box, and fit the map to it.
+overlay.setBounds([[13, -130], [32, -100]]);
 map.fitBounds(overlay.getBounds());
 ```
 
 ### Rotated maps
+The overlay works on a rotated map without any extra configuration. The corners are projected to
+layer points, which the map bearing does not affect, and the video sits inside the rotate pane, so
+the pane's rotation composes with the `matrix3d` the plugin computes.
 
-The overlay works on a rotated map without any extra configuration. The corners are
-projected with `latLngToLayerPoint`, which is unaffected by the map bearing, and the
-video sits inside the rotate pane, so the pane's rotation composes with the
-`matrix3d` the plugin computes.
-
-See `examples/rotate.html`, which uses
-[leaflet-rotate-map](https://www.npmjs.com/package/leaflet-rotate-map) — a drop-in
-replacement for `leaflet` that adds rotation — and lets you drag the bearing from
-0° to 360°:
+[`examples/rotate.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/rotate.html) uses
+[leaflet-rotate-map](https://www.npmjs.com/package/leaflet-rotate-map), a drop-in replacement for
+Leaflet 1 that adds rotation, and lets you drag the bearing from 0° to 360°. With that build loaded
+in place of `leaflet.js`:
 
 ```js
-var map = L.map('map', { rotate: true });
+var map = new L.Map('map', { rotate: true }).setView([22, -115], 4);
 
-L.distortableVideoOverlay(videoUrl, corners, { opacity: 0.8 }).addTo(map);
+L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', [
+  [24.169729, -133.16373],
+  [37.034354, -107.182968],
+  [21.477765, -96.83627],
+  [6.98185, -122.817032]
+], { muted: true, opacity: 0.8 }).addTo(map);
 
 map.setBearing(45);
 ```
 
+The map needs a view before `setBearing()`, which otherwise throws `Set map center and zoom first.`
+
 ### Leaflet 2
+The same build works on Leaflet 1 and Leaflet 2. There is no separate entry point and no version
+switch. See [`examples/leaflet2.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/leaflet2.html).
 
-The same build works on Leaflet 1 and Leaflet 2 — there is no separate entry point and no
-version switch. See [`examples/leaflet2.html`](https://ronikar.github.io/Leaflet.DistortableVideo/examples/leaflet2.html).
-
-Two things change on the **calling** side, not in this plugin:
+What changes is on the calling side, not in this plugin:
 
 * Leaflet 2 removed the lowercase factories, so `L.map(...)` becomes `new L.Map(...)`,
-  `L.latLng(...)` becomes `new L.LatLng(...)`, and so on.
-* Leaflet 2's default entry point is an ES module. A plain `<script>` page needs the build
-  that still exposes the global `L`:
+  `L.latLng(...)` becomes `new L.LatLng(...)`, and so on. The snippets here already use the
+  constructors.
+* Leaflet 2's package is an ES module. A `<script>` page loads `leaflet-global.js` instead, as
+  [shown above](#with-a-script-tag), and a bundled app imports Leaflet's classes by name, as in the
+  [Leaflet 2 bundler snippet](#with-a-bundler).
 
-```html
-<script src="https://unpkg.com/leaflet@2.0.0-beta.6/dist/leaflet-global.js"></script>
-<script src="dist/index.js"></script>
-```
+All three forms of `corners` behave the same on both majors.
 
-```js
-const map = new L.Map('map');
-
-L.distortableVideoOverlay(videoUrl, corners, { opacity: 0.8 }).addTo(map);
-```
-
-All three `corners` shapes — the named-corners object, a `LatLngBounds`, and a point array —
-behave identically on both majors.
-
-> **Leaflet 2 support is provisional.** Leaflet 2.0 is still in beta, and this plugin
-> overrides several of Leaflet's internal overlay methods (`_initImage`, `_reset`,
-> `_animateZoom`). Those carry no compatibility guarantee across a major that has not
-> stabilised yet: 2.0.0-beta.1 already removed `extend()` and wrapped overlays in a new
-> element, and releases of this plugin up to 1.1.1 throw on load with any 2.0 beta.
-> It is tested against 2.0.0-alpha.1 and 2.0.0-beta.6.
+> **Leaflet 2 support is provisional.** Leaflet 2.0 is still in beta, and this plugin overrides
+> several of Leaflet's internal overlay methods (`_initImage`, `_reset`, `_animateZoom`). Those
+> carry no compatibility guarantee across a major that has not settled yet: 2.0.0-beta.1 removed
+> `extend()`, and 2.0.0-beta.6 wrapped overlays in a new element. Releases of this plugin up to 1.1.1
+> throw on load with any 2.0 beta, and 1.2.0 throws from `addTo()` on 2.0.0-beta.1 to beta.5.
+> It is tested against 2.0.0-alpha.1, 2.0.0-beta.1 and 2.0.0-beta.6.
 >
-> TypeScript: from 2.0.0-beta.1 Leaflet ships its own type declarations, which this
-> plugin's declarations build on. The 2.0 alphas ship none, and `@types/leaflet` covers
-> only 1.x.
+> On 2.0.0-alpha.1, Leaflet's own `L.VideoOverlay` throws when given a `<video>` element
+> (`e.map is not a function`), and so does this plugin. Pass a URL there, or use a beta.
 
-### Generating a demo video
-
-`examples/media/pacific.mp4` and `pacific-rotated.mp4` are built from [NASA GIBS](https://nasa-gibs.github.io/gibs-api-docs/)
-satellite imagery (public domain) by `tools/make-demo-video.mjs`, which also prints the four
-corners to display it at.
+## TypeScript
+The declarations ship with the package. On Leaflet 1 they build on `@types/leaflet`, which you
+install yourself:
 
 ```sh
-npm run demo:video -- --bounds 13,-130,32,-100 --rotate 30 \
-  --layer VIIRS_SNPP_CorrectedReflectance_TrueColor \
-  --dates 2024-10-08..2024-10-15 --out examples/media/pacific-rotated.mp4
+npm install --save-dev @types/leaflet
 ```
 
-The point of generating rather than hotlinking is that the footprint is known exactly, so the
-coastlines in the video line up with the coastlines on the basemap instead of approximately
-matching. `--rotate` turns the imagery off north-up, which is what makes the overlay do a real
-projective placement rather than a scale-and-translate.
+Leaflet 2.0 betas ship their own declarations, and this plugin's build on those. The 2.0 alphas
+ship none.
 
-Requires `ffmpeg` on `PATH`. Run `npm run demo:video -- --help` for all options.
+Besides the factory and the class, the package exports the types `GeographicalCorners`,
+`ClockwiseCorners`, `VideoSource`, `VideoBounds` and `DistortableVideoOverlayOptions`.
+`L.DistortableVideoOverlay` also works as a type, like `L.VideoOverlay`.
 
-### Running the examples offline
+Corners can be given in any form the [Corners](#corners) section shows, `[lat, lng]` and
+`{ lat, lng }` included, and `getCorners()` returns them as `L.LatLng`. `GeographicalCorners` and
+`ClockwiseCorners` describe the latter; to type the input forms, write
+`GeographicalCorners<L.LatLngExpression>` or `ClockwiseCorners<L.LatLngExpression>`.
 
-The examples have no network dependencies. Leaflet, `leaflet-rotate-map` and the marker icons are
-vendored under `examples/vendor/`, and both video clips are in `examples/media/`.
+TypeScript infers an array of four `L.LatLng`s as `LatLng[]`, not as four corners, and Leaflet 1's
+types then reject it. Declare such an array as `ClockwiseCorners`, or write it `as const`:
 
-The basemap is the one thing that cannot be self-contained — a tile layer needs a tile server. So
-each example also carries a static Blue Marble image (`media/basemap.jpg`, GIBS, public domain) in a
-pane *below* the tile layer. Online the tiles cover it completely; offline it is what you see, so
-the video still has recognisable ground to be registered against. It spans 0–45°N, 140–85°W, which
-covers the demo area; pan outside that and the background is empty.
+```ts
+import * as L from 'leaflet';
+import { distortableVideoOverlay, type ClockwiseCorners } from 'leaflet-distortable-video';
 
-Serve the folder over HTTP rather than opening the files directly, since browsers block `file://`
-media and XHR:
+const map = new L.Map('map').setView([22, -115], 4);
 
-```sh
-python3 -m http.server 8000    # then open http://localhost:8000/examples/
+const corners: ClockwiseCorners = [
+  new L.LatLng(24.169729, -133.16373),
+  new L.LatLng(37.034354, -107.182968),
+  new L.LatLng(21.477765, -96.83627),
+  new L.LatLng(6.98185, -122.817032),
+];
+
+const overlay = distortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true }).addTo(map);
 ```
-
-### Module Loaders
-The index file is built by using `rollup` into a UMD bundle, so it can be loaded with a plain
-`<script>` tag or through a module loader such as AMD or CommonJS. Run `npm run build` to rebuild
-`dist/`, or `npm run watch` while developing. 
-
 
 ## License
 MIT License (MIT)
-
