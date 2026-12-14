@@ -1,7 +1,33 @@
+// The four corners in the order a point array gives them: clockwise from the
+// top left.
+export const CORNER_NAMES = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+
 export function isCorners(value) {
     const { topLeft, topRight, bottomLeft, bottomRight } = value;
 
     return !!topLeft && !!topRight && !!bottomLeft && !!bottomRight;
+}
+
+// What is wrong with the quad through four points, taken in order: 'crossed'
+// when two of its edges cross, 'concave' when it folds in at one corner, and
+// null when it is convex, clockwise or counter-clockwise.
+//
+// A convex quad turns the same way at every corner, so the cross products of
+// consecutive edges all have one sign. Crossed edges give two of each sign, and
+// a concave corner one against three. A zero is a straight angle, which a
+// collapsed quad has and the plugin already draws as a box, so it counts as
+// neither.
+export function quadProblem(points) {
+    let left = 0;
+    let right = 0;
+    for (let i = 0; i < 4; i++) {
+        const a = points[i], b = points[(i + 1) % 4], c = points[(i + 2) % 4];
+        const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if (cross > 0) left++;
+        else if (cross < 0) right++;
+    }
+    if (!left || !right) return null;
+    return left === right ? 'crossed' : 'concave';
 }
 
 export function calculateRectangleCorners(topLeft, height, width) {

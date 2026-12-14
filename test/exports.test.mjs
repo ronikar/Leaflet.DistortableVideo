@@ -1,4 +1,4 @@
-// What a consumer gets from the built bundle, and that registering on L can
+// What a consumer gets from the built bundles, and that registering on L can
 // never crash again.
 //
 // 1.0.0 threw on require() whenever Leaflet resolved as a real ES module,
@@ -9,12 +9,14 @@
 // classes have come in: extend() and initialize() (1.x and the 2.0 alphas), and
 // ES classes only (the 2.0 betas).
 
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import Module from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, statSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -147,12 +149,224 @@ for (const file of ['index.js', 'index.min.js']) for (const [shape, makeL] of SH
     });
 }
 
-test('package.json points at files that exist and ship', () => {
-    const pkg = require(join(root, 'package.json'));
+// --- the ES module build ------------------------------------------------------
+//
+// dist/index.mjs imports 'leaflet' by name, so each test gives it a stub package
+// of that name in a directory of its own, next to a copy of the build. The stub
+// takes the form Node gives the real thing: a CommonJS module with named
+// exports, as Leaflet 1 is, whose module.exports an ES module sees as its
+// default export; or an ES module, as Leaflet 2 is, whose namespace takes no
+// new properties.
 
+const scratch = mkdtempSync(join(tmpdir(), 'leaflet-distortable-video-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+let cases = 0;
+
+const ESM_SHAPES = [
+    ['Leaflet 1 shape, CommonJS', leafletStub, 'commonjs'],
+    ['2.0 alpha shape, ES module', leafletStub, 'module'],
+    ['2.0 beta shape, ES module', leaflet2BetaStub, 'module'],
+];
+
+/**
+ * Import a fresh copy of dist/<files>[0] with 'leaflet' resolving to `stub`.
+ * With `requireError`, a require('leaflet') throws an error with that code, as
+ * Node before 20.19 and 22.12 does for an ES module Leaflet, and only `import`
+ * reaches the stub.
+ */
+async function importWithLeaflet(files, stub, format, requireError) {
+    const dir = join(scratch, String(++cases));
+    const leaflet = join(dir, 'node_modules', 'leaflet');
+    mkdirSync(leaflet, { recursive: true });
+    for (const file of files) copyFileSync(join(root, 'dist', file), join(dir, file));
+
+    // Read through a global, so the stub's classes are the very ones the test
+    // holds. cjs-module-lexer finds `exports.name =`, as it does in Leaflet 1.
+    const key = `__leafletStub${cases}`;
+    globalThis[key] = stub;
+    const names = Object.keys(stub);
+    const manifest = { name: 'leaflet', type: format, main: 'index.js' };
+    if (requireError) {
+        manifest.exports = { require: './require.cjs', default: './index.js' };
+        writeFileSync(join(leaflet, 'require.cjs'),
+            `throw Object.assign(new Error('require() of leaflet'), { code: '${requireError}' });`);
+    }
+    writeFileSync(join(leaflet, 'package.json'), JSON.stringify(manifest));
+    writeFileSync(join(leaflet, 'index.js'), names.map((name) => format === 'commonjs'
+        ? `exports.${name} = globalThis.${key}.${name};`
+        : `export const ${name} = globalThis.${key}.${name};`).join('\n'));
+
+    const module = await import(pathToFileURL(join(dir, files[0])).href);
+    return { module, requireLeaflet: () => createRequire(join(dir, 'x.js'))('leaflet') };
+}
+
+/** Run `fn` with a browser-like global window.L, as Leaflet 1 sets it. */
+async function withWindowL(L, fn) {
+    globalThis.window = { L };
+    try { return await fn(); } finally { delete globalThis.window; }
+}
+
+for (const file of ['index.mjs', 'index.min.mjs']) for (const [shape, makeL, format] of ESM_SHAPES) {
+    test(`${file} (${shape}): exports the factory as the default and by name, and the class`, async () => {
+        const L = makeL();
+        const { module: m } = await importWithLeaflet([file], L, format);
+
+        assert.deepEqual(Object.keys(m).sort(), ['DistortableVideoOverlay', 'default', 'distortableVideoOverlay']);
+        assert.equal(typeof m.distortableVideoOverlay, 'function', 'named factory');
+        assert.equal(m.default, m.distortableVideoOverlay, 'default is the factory');
+        assert.ok(m.DistortableVideoOverlay.prototype instanceof L.VideoOverlay, 'extends the L.VideoOverlay it imported');
+
+        // Up to 1.2 an ES module's default import was the UMD's module.exports,
+        // so code reads these off it.
+        assert.equal(m.default.distortableVideoOverlay, m.distortableVideoOverlay);
+        assert.equal(m.default.DistortableVideoOverlay, m.DistortableVideoOverlay);
+        assert.equal(m.default.default, m.distortableVideoOverlay);
+    });
+
+    test(`${file} (${shape}): binds resize so a hidden container can recover`, async () => {
+        const { module: m } = await importWithLeaflet([file], makeL(), format);
+        assert.ok('resize' in m.DistortableVideoOverlay.prototype.getEvents.call({}));
+    });
+
+    test(`${file} (${shape}): registers on Leaflet's window.L, and on no other Leaflet's`, async () => {
+        const L = makeL();
+        const same = Object.assign({}, L);
+        await withWindowL(same, () => importWithLeaflet([file], L, format));
+        assert.equal(typeof same.distortableVideoOverlay, 'function', 'window.L of the same Leaflet');
+        assert.equal(typeof same.DistortableVideoOverlay, 'function');
+
+        const other = makeL();
+        await withWindowL(other, () => importWithLeaflet([file], makeL(), format));
+        assert.equal(other.distortableVideoOverlay, undefined, 'window.L of another copy of Leaflet');
+
+        const frozen = Object.freeze(Object.assign({}, L));
+        await assert.doesNotReject(withWindowL(frozen, () => importWithLeaflet([file], L, format)));
+        assert.equal(frozen.distortableVideoOverlay, undefined);
+    });
+}
+
+// What Leaflet 1's `import L from 'leaflet'` and its require('leaflet') return.
+for (const file of ['index.mjs', 'index.min.mjs']) {
+    test(`${file} (Leaflet 1 shape, CommonJS): registers on module.exports, as the UMD does`, async () => {
+        const { module: m, requireLeaflet } = await importWithLeaflet([file], leafletStub(), 'commonjs');
+        assert.equal(requireLeaflet().distortableVideoOverlay, m.distortableVideoOverlay);
+        assert.equal(requireLeaflet().DistortableVideoOverlay, m.DistortableVideoOverlay);
+    });
+}
+
+test('dist/index.mjs imports nothing but leaflet', () => {
+    const source = readFileSync(join(root, 'dist', 'index.mjs'), 'utf8');
+    assert.deepEqual([...source.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]), ['leaflet']);
+});
+
+// The entries "exports" gives webpack's and Node's import: the UMD, re-exported
+// with the factory as the default export. There the UMD's require('leaflet')
+// returns an object with Leaflet's exports whatever form Leaflet takes, so the
+// stub is CommonJS.
+for (const entry of ['index.webpack.mjs', 'index.node.mjs']) for (const [shape, makeL] of SHAPES) {
+    test(`${entry} (${shape}): the UMD's exports, with the factory as the default`, async () => {
+        const L = makeL();
+        const { module: m, requireLeaflet } = await importWithLeaflet([entry, 'index.js'], L, 'commonjs');
+        const umd = createRequire(join(scratch, String(cases), 'x.js'))('./index.js');
+
+        assert.deepEqual(Object.keys(m).sort(), ['DistortableVideoOverlay', 'default', 'distortableVideoOverlay']);
+        assert.equal(m.default, umd.distortableVideoOverlay);
+        assert.equal(m.distortableVideoOverlay, umd.distortableVideoOverlay, 'the class a require() gets: one plugin');
+        assert.equal(m.DistortableVideoOverlay, umd.DistortableVideoOverlay);
+        assert.equal(m.default.DistortableVideoOverlay, m.DistortableVideoOverlay, 'what 1.2 code reads off the default');
+        assert.ok(m.DistortableVideoOverlay.prototype instanceof L.VideoOverlay);
+        assert.equal(requireLeaflet().distortableVideoOverlay, m.distortableVideoOverlay, 'registered as the UMD registers');
+    });
+}
+
+// Node 16 and 18 cannot require() Leaflet 2, so the UMD cannot load there, and
+// up to 1.2 neither could the plugin, by require() or by import.
+test('index.node.mjs: where require() cannot load Leaflet, loads the ES module build', async () => {
+    const L = leaflet2BetaStub();
+    const { module: m } = await importWithLeaflet(['index.node.mjs', 'index.js', 'index.mjs'], L, 'module', 'ERR_REQUIRE_ESM');
+    const esm = await import(pathToFileURL(join(scratch, String(cases), 'index.mjs')).href);
+
+    assert.equal(m.DistortableVideoOverlay, esm.DistortableVideoOverlay);
+    assert.equal(m.default, esm.default);
+    assert.ok(m.DistortableVideoOverlay.prototype instanceof L.VideoOverlay);
+});
+
+test('index.node.mjs: any other error from loading the UMD is thrown', async () => {
+    await assert.rejects(importWithLeaflet(['index.node.mjs', 'index.js', 'index.mjs'], leaflet2BetaStub(), 'module', 'ERR_SOMETHING_ELSE'),
+        { code: 'ERR_SOMETHING_ELSE' });
+});
+
+// --- package.json --------------------------------------------------------------
+
+const pkg = require(join(root, 'package.json'));
+
+test('package.json points at files that exist and ship', () => {
     assert.ok(require.resolve(join(root, pkg.main)), 'main');
+    assert.ok(require.resolve(join(root, pkg.module)), 'module');
     assert.ok(require.resolve(join(root, pkg.types)), 'types');
     assert.equal(pkg.dependencies, undefined, 'no runtime dependencies');
     assert.ok(pkg.peerDependencies.leaflet.includes('1'), 'leaflet 1 in peer range');
     assert.ok(pkg.peerDependencies.leaflet.includes('2'), 'leaflet 2 in peer range');
+
+    const targets = [];
+    const walk = (value) => typeof value === 'string' ? targets.push(value) : Object.values(value).forEach(walk);
+    walk(pkg.exports);
+    for (const target of targets.filter((t) => !t.includes('*'))) {
+        assert.ok(existsSync(join(root, target)), `exports target ${target}`);
+        assert.ok(pkg.files.some((f) => target.startsWith(`./${f}`) || target === './package.json'), `${target} ships`);
+    }
+});
+
+// The package can import itself by name, through "exports", as a consumer would.
+test('"exports" gives Node\'s require the UMD and its import the entry over it', () => {
+    const self = createRequire(join(root, 'x.js'));
+    assert.equal(self.resolve('leaflet-distortable-video'), join(root, 'dist', 'index.js'));
+    assert.equal(fileURLToPath(import.meta.resolve('leaflet-distortable-video')), join(root, 'dist', 'index.node.mjs'));
+});
+
+// webpack 4 and Parcel 2 take "module" and ignore "exports". webpack 4 reads an
+// .mjs file strictly, so the ES module build's named imports from Leaflet 1,
+// which is CommonJS, failed every build there that 1.2 passed. The entry over
+// the UMD imports the UMD's default export only, which webpack 4 allows.
+test('"module" names an entry that imports nothing by name', () => {
+    const source = readFileSync(join(root, pkg.module), 'utf8');
+    assert.deepEqual([...source.matchAll(/^import (.*) from '([^']+)';$/gm)].map((m) => [m[1], m[2]]),
+        [['plugin', './index.js']]);
+});
+
+// "exports" closes off every path it does not list. Every path a require()
+// could reach before it existed must still reach the same file: each file the
+// package ships, by its full name, and each path require() completes to one -
+// a .js or .json file without its extension, a directory with an index.js. The
+// list is read from the files that ship rather than written out, so a new file
+// is covered. Not covered, and no longer resolved: a trailing slash, such as
+// 'leaflet-distortable-video/dist/', which require() read as the directory.
+test('each shipped file, by its name or a path require() completes, resolves as it did without "exports"', () => {
+    const self = createRequire(join(root, 'x.js'));
+    // npm ships LICENSE and package.json whatever "files" says.
+    const shipped = ['LICENSE', 'package.json'];
+    const walk = (path) => {
+        if (!statSync(join(root, path)).isDirectory()) return shipped.push(path);
+        for (const name of readdirSync(join(root, path))) walk(`${path}/${name}`);
+    };
+    pkg.files.forEach(walk);
+
+    const paths = new Set();
+    for (const file of shipped) {
+        paths.add(file);
+        paths.add(file.replace(/\.(js|json)$/, ''));
+        if (/\/index\.js$/.test(file)) paths.add(file.replace(/\/index\.js$/, ''));
+    }
+    const checked = [];
+    for (const path of paths) {
+        let before;
+        try { before = self.resolve(join(root, path)); } catch (error) { continue; }
+        assert.equal(self.resolve(`leaflet-distortable-video/${path}`), before, path);
+        checked.push(path);
+    }
+    // Among them those that "exports" without "./*" and "./package" closes off,
+    // and one of each other kind.
+    for (const path of ['README.md', 'LICENSE', 'package', 'dist', 'dist/index.min', 'src/utility/css', 'dist/index.js.map']) {
+        assert.ok(checked.includes(path), `${path} was checked`);
+    }
 });

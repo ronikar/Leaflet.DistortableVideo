@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>ES module fixture</title>
+    <link rel="stylesheet" href="/node_modules/leaflet-2-beta/dist/leaflet.css">
+    <style>
+        html, body { margin: 0; }
+        #map { width: 900px; height: 620px; }
+    </style>
+
+    <!--
+        A page with no bundler, set up as Leaflet 2's MIGRATION.md tells one to
+        be: an importmap that maps 'leaflet' to Leaflet's ES module. The plugin's
+        ES module build imports 'leaflet' by that name, so the page has one
+        Leaflet, and no global L. The ES module is Leaflet 2.0.0-beta.6 from npm,
+        installed under the alias leaflet-2-beta.
+    -->
+    <script type="importmap">
+        { "imports": { "leaflet": "/node_modules/leaflet-2-beta/dist/leaflet.js" } }
+    </script>
+</head>
+
+<body>
+    <div id="map"></div>
+
+    <script>
+        window.__errors = [];
+        window.addEventListener('error', function (e) { window.__errors.push(String(e.message)); });
+
+        // ?global=1 also loads Leaflet's global build, a second copy of Leaflet
+        // that sets window.L, as a page does that mixes the two. It is the same
+        // version, byte for byte the file vendored for the other fixture.
+        if (new URLSearchParams(location.search).get('global') === '1') {
+            document.write('<scr' + 'ipt src="/examples/vendor/leaflet2-global.js"></scr' + 'ipt>');
+        }
+    </script>
+
+    <script type="module">
+        // ?build= picks the plugin's file: index.mjs or index.min.mjs.
+        const params = new URLSearchParams(location.search);
+        try {
+            const L = await import('leaflet');
+            const plugin = await import(`/dist/${params.get('build') || 'index.mjs'}`);
+            window.__L = L;
+            window.__plugin = plugin;
+            window.__leafletVersion = L.version;
+
+            const map = new L.Map('map', { zoomAnimation: true });
+            map.fitBounds(new L.LatLngBounds([new L.LatLng(6.9, -133.2), new L.LatLng(37.1, -96.8)]));
+            window.__map = map;
+            window.__videoUrl = '/examples/media/pacific.mp4';
+            window.__corners = {
+                topLeft: new L.LatLng(30.6, -129),
+                topRight: new L.LatLng(32, -100),
+                bottomRight: new L.LatLng(13, -97),
+                bottomLeft: new L.LatLng(13, -130)
+            };
+            if (params.get('layer') !== 'none') {
+                window.__layer = plugin.default(window.__videoUrl, window.__corners, {
+                    muted: true, autoplay: true, loop: true
+                }).addTo(map);
+            }
+            window.__ready = true;
+        } catch (e) {
+            window.__fatal = String(e && e.message || e);
+        }
+    </script>
+</body>
+
+</html>
