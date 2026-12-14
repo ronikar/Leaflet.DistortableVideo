@@ -72,6 +72,11 @@ jobs:
       # it. The release flow already tags before the dry run (npm version makes
       # the tag), and a dry run that passed only to have the real run refuse the
       # same commit would not be rehearsing anything.
+      #
+      # The likeliest way to fail it is 1.1.0's: a dry run finds a problem, the
+      # fix lands on master, and master is past the tag. Until the version is on
+      # npm its tag can still move, so the message offers that before a new
+      # version.
       - name: Tag v<version> is this commit
         run: |
           version=$(node -p 'require("./package.json").version')
@@ -82,7 +87,7 @@ jobs:
             exit 1
           fi
           if [ "$tagged" != "$head" ]; then
-            echo "::error::Tag v$version is on $tagged, but this run is on $head - only the commit npm version tagged can be published as $version. If master has moved on since, release it as the next version instead"
+            echo "::error::Tag v$version is on $tagged, but this run is on $head - only the tagged commit can be published as $version. If $version is not on npm yet and master moved on to fix the release, move the tag here with 'git tag -f -a v$version -m \"Publish $version\" $head && git push -f origin v$version' and dispatch again; otherwise release the next version with npm version"
             exit 1
           fi
           echo "v$version is $head"
