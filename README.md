@@ -161,12 +161,8 @@ The plugin imports `leaflet` by that name, so it extends the one Leaflet the pag
 is an instance of `L.VideoOverlay`, and `map.fitBounds(overlay.getBounds())` works. `dist/index.mjs`
 is the same build unminified.
 
-Do not load `leaflet-global.js` and the plugin's `dist/index.js` alongside an importmapped Leaflet,
-which is all a page could do up to 1.2. That is a second copy of Leaflet: overlays are not
-instances of the imported `VideoOverlay`, and `map.fitBounds(overlay.getBounds())` throws. The
-plugin throws a `TypeError` that says so when it is handed a box from the other copy. Nothing is
-registered on an imported Leaflet here, because an ES module takes no new properties: import the
-plugin's exports by name.
+Don't also load `leaflet-global.js` or `dist/index.js` on an importmap page: that is a second
+Leaflet, and the plugin throws a `TypeError` if it gets objects from it.
 
 ### With a bundler
 ```sh
@@ -219,17 +215,10 @@ const corners = {
 new DistortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
 ```
 
-The default export is the factory as well, from 1.3.0, in Vite, esbuild, webpack 4 and 5,
-Parcel 2 and Node: `import distortableVideoOverlay from 'leaflet-distortable-video'`. Up to 1.2 it
-was the module object instead in Node and whenever the app's `package.json` has `"type": "module"`,
-as every create-vite template does, and calling it threw. It still carries `distortableVideoOverlay`,
-`DistortableVideoOverlay` and `default`, so code written for the module object keeps working.
+A default import (`import distortableVideoOverlay from 'leaflet-distortable-video'`) is the factory.
 
-Prefer these imports to `L.distortableVideoOverlay` and `L.DistortableVideoOverlay` on an imported
-`L`. Those are registered for `<script>` tags, and after Leaflet 1's `import L from 'leaflet'`.
-After `import * as L from 'leaflet'` they type-check, but esbuild leaves them `undefined`, and so
-does Vite when Leaflet is an ES module (Leaflet 2, or 1.9.0 and 1.9.1). Leaflet 2's ES module, as
-a browser or Node loads it, never has them.
+With a bundler, use these named imports, not `L.distortableVideoOverlay`: that global is only
+reliably set when the plugin is loaded with a script tag.
 
 ### Module resolution
 The package ships a UMD build (`dist/index.js`) and an ES module build (`dist/index.mjs`);
