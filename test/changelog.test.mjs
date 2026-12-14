@@ -18,15 +18,18 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const script = join(root, 'tools', 'stamp-changelog.mjs');
 const utcDate = () => new Date().toISOString().slice(0, 10);
 
-/** Run the script on `changelog` with package.json at `version`, as npm version would. */
-function stamp(version, changelog) {
+/**
+ * Run the script on `changelog` with package.json at `version`, as npm version
+ * would, with `env` added to its environment.
+ */
+function stamp(version, changelog, env = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'stamp-changelog-'));
     try {
         writeFileSync(join(dir, 'package.json'), JSON.stringify({ version }));
         writeFileSync(join(dir, 'CHANGELOG.md'), changelog);
         // Either side of the run, in case it straddles midnight UTC.
         const dates = [utcDate()];
-        const run = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+        const run = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
         dates.push(utcDate());
         return { status: run.status, stderr: run.stderr, dates, after: readFileSync(join(dir, 'CHANGELOG.md'), 'utf8') };
     } finally {
@@ -36,16 +39,21 @@ function stamp(version, changelog) {
 
 const RELEASED = '## 1.2.0 — 2026-12-13\n\n### Fixed\n- Something.\n';
 
-test('dates the release\'s Unreleased heading and changes nothing else', () => {
-    const before = '# Changelog\n\nWrite "## x.y.z — Unreleased" for the next one.\n\n'
-        + '## 1.2.1 — Unreleased\n\n### Fixed\n- A bug.\n\n' + RELEASED;
-    const { status, stderr, dates, after } = stamp('1.2.1', before);
+// The date has to be UTC wherever the release is cut. Run at UTC+14 and at
+// UTC-12, because at any hour one of the two is on another date than UTC, so a
+// local date fails at least one of them whenever the suite runs.
+for (const TZ of ['Pacific/Kiritimati', 'Etc/GMT+12']) {
+    test(`dates the release's Unreleased heading in UTC and changes nothing else (TZ=${TZ})`, () => {
+        const before = '# Changelog\n\nWrite "## x.y.z — Unreleased" for the next one.\n\n'
+            + '## 1.2.1 — Unreleased\n\n### Fixed\n- A bug.\n\n' + RELEASED;
+        const { status, stderr, dates, after } = stamp('1.2.1', before, { TZ });
 
-    assert.equal(status, 0, stderr);
-    const date = dates.find((d) => after.includes(`## 1.2.1 — ${d}\n`));
-    assert.ok(date, `expected "## 1.2.1 — ${dates[0]}" in:\n${after}`);
-    assert.equal(after, before.replace('## 1.2.1 — Unreleased', `## 1.2.1 — ${date}`));
-});
+        assert.equal(status, 0, stderr);
+        const date = dates.find((d) => after.includes(`## 1.2.1 — ${d}\n`));
+        assert.ok(date, `expected "## 1.2.1 — ${dates[0]}" (UTC) in:\n${after}`);
+        assert.equal(after, before.replace('## 1.2.1 — Unreleased', `## 1.2.1 — ${date}`));
+    });
+}
 
 test('stops a release with no entry, and says how to undo npm\'s bump', () => {
     const before = '# Changelog\n\n' + RELEASED;
