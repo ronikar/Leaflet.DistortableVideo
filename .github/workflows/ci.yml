@@ -62,6 +62,11 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+    # Named once for the whole leg, so the engine installed below is the one the
+    # suite launches (test/helpers/browser.mjs reads BROWSER), and the run
+    # scripts read a variable rather than having an expression pasted into them.
+    env:
+      BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,12 +84,10 @@ jobs:
       # every geometry assertion meaningless. --with-deps adds the system
       # libraries each engine needs, GStreamer's codecs for WebKit's <video>
       # among them.
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright install --with-deps "$BROWSER"
 
       # The whole of npm test, typecheck and vm export tests included: those take
       # under a second, and one command everywhere means a contributor's
       # 'BROWSER=webkit npm test' is exactly what this leg runs. CI=true, which
       # GitHub sets, makes a missing browser fail rather than skip.
       - run: npm test
-        env:
-          BROWSER: ${{ matrix.browser }}
