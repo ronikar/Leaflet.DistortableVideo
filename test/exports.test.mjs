@@ -324,6 +324,16 @@ test('"exports" gives Node\'s require the UMD and its import the entry over it',
     assert.equal(fileURLToPath(import.meta.resolve('leaflet-distortable-video')), join(root, 'dist', 'index.node.mjs'));
 });
 
+// webpack 4 and Parcel 2 take "module" and ignore "exports". webpack 4 reads an
+// .mjs file strictly, so the ES module build's named imports from Leaflet 1,
+// which is CommonJS, failed every build there that 1.2 passed. The entry over
+// the UMD imports the UMD's default export only, which webpack 4 allows.
+test('"module" names an entry that imports nothing by name', () => {
+    const source = readFileSync(join(root, pkg.module), 'utf8');
+    assert.deepEqual([...source.matchAll(/^import (.*) from '([^']+)';$/gm)].map((m) => [m[1], m[2]]),
+        [['plugin', './index.js']]);
+});
+
 // "exports" closes off every path it does not list. These are the deep paths a
 // require() could reach before it existed, extensionless and directory forms
 // included, and each must still reach the same file.

@@ -18,7 +18,9 @@ recorded here; see the git history.
 - `"exports"` and `"module"` in `package.json`, which give each consumer a
   build: the ES module build to Vite, esbuild and importmaps, and the UMD build
   to `<script>` tags, `require()`, and to webpack's and Node's `import`, so that
-  an app that both imports and requires the plugin has one plugin class. Every
+  an app that both imports and requires the plugin has one plugin class.
+  `"module"`, which webpack 4 and Parcel 2 read, names the same entry over the
+  UMD build as webpack 5 gets. Every
   path that resolved before still resolves to the same file. See "Module
   resolution" in the README.
 - Node 16 and 18 with Leaflet 2: `import('leaflet-distortable-video')` works.
@@ -47,9 +49,9 @@ recorded here; see the git history.
   module's default import from the new `src/index.d.mts` to match, and the
   default export is no longer `@deprecated`.
 - `L.distortableVideoOverlay` was `undefined` after `import L from 'leaflet'`
-  with Leaflet 1.9.1 in Vite and webpack, and with 2.0.0-alpha.1 in Vite,
-  esbuild and webpack; and after `import * as L from 'leaflet'` with Leaflet
-  1.9.4 in a Vite build. It is set there now.
+  with Leaflet 1.9.1 in Vite, webpack 4 and 5 and Parcel 2, and with
+  2.0.0-alpha.1 in Vite, esbuild and webpack; and after `import * as L from
+  'leaflet'` with Leaflet 1.9.4 in a Vite build. It is set there now.
 
 ## 1.2.1 — Unreleased
 

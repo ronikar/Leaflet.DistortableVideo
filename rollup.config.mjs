@@ -29,9 +29,10 @@ const umd = (file, minify) => ({
     plugins: minify ? [terser()] : []
 });
 
-// The ES module build, which package.json's "exports" and "module" point
-// bundlers and Node's import at. Its default export is the factory, where the
-// UMD's is module.exports to anything that imports it as an ES module.
+// The ES module build, which package.json's "exports" points importmaps and
+// the bundlers that match its "module" condition at, such as Vite and esbuild.
+// Its default export is the factory, where the UMD's is module.exports to
+// anything that imports it as an ES module.
 const esm = (file, minify) => ({
     file,
     format: 'es',
@@ -43,6 +44,12 @@ const esm = (file, minify) => ({
 // and Node to. Each re-exports the UMD build, with the factory as the default
 // export, so that `import` gets the module a require() of the plugin gets, and
 // an app that does both has one plugin class, as it had up to 1.2.
+//
+// package.json's "module" field names the webpack entry too, for the tools
+// that read that field and not "exports", such as webpack 4 and Parcel 2.
+// webpack 4 reads an .mjs file strictly, and failed to build the ES module
+// build's named imports from Leaflet 1, which is CommonJS. This entry imports
+// only the UMD's default export, which it allows.
 //
 // webpack: with the ES module build, an app that imports Leaflet as an ES
 // module (Leaflet 2, or 1.9.1) and calls L.distortableVideoOverlay() after

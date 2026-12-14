@@ -30,7 +30,8 @@ npm run watch    # rebuild on every change to src/
 Rollup builds `src/` twice into `dist/`: a UMD bundle, `index.js`, which loads from a plain
 `<script>` tag, CommonJS or AMD, and an ES module, `index.mjs`, each with a minified copy. It also
 writes `index.webpack.mjs` and `index.node.mjs`, the small entries that `package.json` gives
-webpack's and Node's `import`; `rollup.config.mjs` explains why they load the UMD bundle. The
+webpack's and Node's `import`, and its `"module"` field webpack 4 and Parcel 2;
+`rollup.config.mjs` explains why they load the UMD bundle. The
 README's "Module resolution" table says which consumer gets which file. `dist/` is committed, and
 CI checks that a clean `npm run build` reproduces it exactly. Rebuild and commit `dist/` together
 with the change to `src/` it comes from.

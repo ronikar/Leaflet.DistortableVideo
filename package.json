@@ -3,7 +3,7 @@
   "version": "1.2.0",
   "description": "Leaflet plugin that places a video on the map by any four corners, warped in perspective to fit: rotated, skewed or drone footage. Leaflet 1 and 2.",
   "main": "dist/index.js",
-  "module": "dist/index.mjs",
+  "module": "dist/index.webpack.mjs",
   "types": "src/index.d.ts",
   "exports": {
     ".": {

@@ -219,7 +219,8 @@ const corners = {
 new DistortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
 ```
 
-The default export is the factory as well, from 1.3.0, in every bundler and in Node:
+The default export is the factory as well, from 1.3.0, in Vite, esbuild, webpack 4 and 5,
+Parcel 2 and Node:
 `import distortableVideoOverlay from 'leaflet-distortable-video'`. Up to 1.2 it was the module
 object instead in Node and whenever the app's `package.json` has `"type": "module"`, as every
 create-vite template does, and calling it threw. It still carries `distortableVideoOverlay`,
@@ -241,15 +242,18 @@ copy of it.
 | `<script>` tag | `dist/index.js` or `dist/index.min.js`, the UMD build, which reads the global `L` |
 | Importmap, or an ES module from a CDN | `dist/index.mjs` or `dist/index.min.mjs` |
 | Vite, esbuild and other bundlers that read the `module` condition | `dist/index.mjs` |
-| webpack | `import`: `dist/index.webpack.mjs`, the UMD build with the factory as the default export. `require()`: `dist/index.js` |
+| webpack 5 | `import`: `dist/index.webpack.mjs`, the UMD build with the factory as the default export. `require()`: `dist/index.js` |
+| webpack 4, Parcel 2, and other tools that read the `"module"` field and not `"exports"` | `dist/index.webpack.mjs` |
 | Node `import` | `dist/index.node.mjs`, which loads the UMD build, or `dist/index.mjs` where Node cannot `require()` Leaflet |
 | Node `require()`, and CommonJS in general | `dist/index.js` |
 | TypeScript | `src/index.d.mts` for `import`, `src/index.d.ts` for `require()` |
 
 webpack and Node get the UMD build for `import` so that an app that both imports and requires the
 plugin, or reads `L.distortableVideoOverlay` after `import * as L from 'leaflet'` in webpack, gets
-one plugin and the `L` it got in 1.2. Measured: in webpack 5, esbuild, Vite builds and Node, an
-app that does both has one `DistortableVideoOverlay` class.
+one plugin and the `L` it got in 1.2. webpack 4 could not build the ES module build with Leaflet 1
+at all: it reads an `.mjs` file strictly, and Leaflet 1 is CommonJS. Measured: in webpack 4 and 5,
+Parcel 2, esbuild, Vite builds and Node, an app that does both has one `DistortableVideoOverlay`
+class.
 
 * **Node 16 and 18 with Leaflet 2.** Node cannot `require()` an ES module before 20.19 and 22.12,
   and Leaflet 2 is one, so `require('leaflet-distortable-video')` throws `ERR_REQUIRE_ESM` there,
