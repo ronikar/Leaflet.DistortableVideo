@@ -110,6 +110,22 @@ const QUAD_WARNINGS = {
     concave: 'it is not convex'
 };
 
+// An array of four points is read as corners, and a shorter one as a box. One
+// of four entries or more with a hole among its first four was read as the box
+// around the points it has, without a word, and it still is: it drew that way
+// before. But the README promises that four points are corners, and a hole
+// there is far likelier a lookup that came back empty than a box.
+function holeWarning(value) {
+    const holes = Array.isArray(value) && value.length >= 4
+        ? [0, 1, 2, 3].filter((i) => !value[i])
+        : [];
+    if (!holes.length) return null;
+    return 'DistortableVideoOverlay: the array is read as the box around its points, not as four corners, '
+        + 'because its first four entries are not all points: '
+        + holes.map((i) => `[${i}] is ${describe(value[i])}`).join(', ')
+        + '. For corners, give four points clockwise from the top left.';
+}
+
 function quadWarning(problem) {
     return `DistortableVideoOverlay: the corners make a quadrilateral that the video cannot be drawn on: `
         + `${QUAD_WARNINGS[problem]}. Give the corners clockwise from the top left: `
@@ -293,6 +309,11 @@ const overlayMethods = {
 
         this._corners = corners;
         this._bounds = bounds;
+
+        // Once each time it changes, like the quad warning in _reset().
+        const warning = holeWarning(value);
+        if (warning && warning !== this._holeWarning) console.warn(warning);
+        this._holeWarning = warning;
     },
 
     _getCorners: function (value) {

@@ -299,7 +299,9 @@ L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]]
 
 A point can be an `L.LatLng`, a `[lat, lng]` array or a `{ lat, lng }` object. An array of exactly
 four points is always read as corners, not as a box. A longer array uses its first four, and a
-shorter one is a box.
+shorter one is a box. An array of four entries or more with a hole among its first four, such as a
+`null`, is read as the box around the points it has, as up to 1.2, and from 1.3.0 the console says
+so.
 
 Corners that are not points, such as `null`, three named corners of four, or `['north', 'east']`,
 throw a `TypeError` that names the corner and what it was given. The overlay keeps its corners

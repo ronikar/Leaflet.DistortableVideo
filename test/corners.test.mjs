@@ -115,7 +115,6 @@ for (const build of BUILDS) describe(`corner input (Leaflet ${build.name})`, () 
                     'bounds as [[s, w], [n, e]]': window.__bounds,
                     'an L.LatLngBounds': new L.LatLngBounds(window.__bounds),
                     'three points, read as a box': [c.topLeft, c.topRight, c.bottomRight],
-                    'four entries with a null, read as a box': [c.topLeft, c.topRight, null, c.bottomLeft],
                     // Three corners on one parallel: the plugin draws it as a box.
                     'a collapsed quad': { topLeft: new L.LatLng(30, -129), topRight: new L.LatLng(20, -120), bottomRight: new L.LatLng(20, -110), bottomLeft: new L.LatLng(20, -100) },
                 };
@@ -135,6 +134,47 @@ for (const build of BUILDS) describe(`corner input (Leaflet ${build.name})`, () 
 
             for (const [name, ok] of Object.entries(result.out)) assert.equal(ok, true, name);
             assert.deepEqual(result.warnings, []);
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        } finally { await context.close(); }
+    });
+
+    // Four entries with a hole among them drew as the box around the other
+    // points in 1.2.0, without a word. That is kept, but the README says four
+    // points are corners, so it warns: a hole there is likelier a lookup that
+    // came back empty than a box.
+    test('four entries with a hole are still read as a box, with a warning', async (t) => {
+        if (browser.unavailable) return t.skip(browser.unavailable);
+        const { context, page } = await open(build, 'layer=none', { video: false });
+        try {
+            const result = await page.evaluate(() => {
+                const warnings = [];
+                const warn = console.warn;
+                console.warn = (...args) => warnings.push(args.join(' '));
+                const c = window.__corners;
+                const holed = [c.topLeft, c.topRight, null, c.bottomLeft];
+                const box = new L.LatLngBounds([c.topLeft, c.topRight, c.bottomLeft]);
+
+                const counts = [];
+                const layer = new L.DistortableVideoOverlay(window.__videoUrl, holed, { autoplay: false }).addTo(window.__map);
+                const asBox = layer.getBounds().equals(box) && layer.getCorners().topLeft.equals(box.getNorthWest());
+                counts.push(warnings.length);
+                layer.setCorners(holed.slice());
+                counts.push(warnings.length);
+                layer.setCorners(c);
+                counts.push(warnings.length);
+                layer.setCorners([c.topLeft, undefined, undefined, c.bottomLeft, c.bottomRight]);
+                counts.push(warnings.length);
+                layer.remove();
+                console.warn = warn;
+                return { asBox, counts, warnings };
+            });
+
+            assert.equal(result.asBox, true, 'drawn on the box around the other three points, as in 1.2.0');
+            assert.deepEqual(result.counts, [1, 1, 1, 2], 'once, until the corners change');
+            assert.equal(result.warnings[0], 'DistortableVideoOverlay: the array is read as the box around its points, '
+                + 'not as four corners, because its first four entries are not all points: [2] is null. '
+                + 'For corners, give four points clockwise from the top left.');
+            assert.match(result.warnings[1], /not all points: \[1\] is undefined, \[2\] is undefined\./);
             assert.deepEqual(await page.evaluate(() => window.__errors), []);
         } finally { await context.close(); }
     });

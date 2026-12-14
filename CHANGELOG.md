@@ -42,6 +42,9 @@ recorded here; see the git history.
   the shape as the map draws it, once the overlay is on a map. The likeliest
   cause is corners in Leaflet.DistortableImage's Z order, `[NW, NE, SW, SE]`;
   the warning says to swap the last two. The overlay is drawn as before.
+- A console warning when an array of four entries or more has a hole among
+  its first four, such as `[topLeft, topRight, null, bottomLeft]`. It is read
+  as the box around the points it has, as before, and not as corners.
 
 ### Fixed
 - The default import is the factory in Vite, esbuild and webpack under
