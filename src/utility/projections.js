@@ -47,9 +47,8 @@ export function findProjectiveMatrix(origin, target) {
         // the quad has collapsed onto a line and no projective map exists. Left
         // undivided this yields Infinity or NaN, which the browser rejects as a
         // whole - dropping the transform and painting the video at viewport size
-        // in the top-left corner. Rounding to integer pixels makes a thin quad
-        // reach this exactly, so it is reachable by zooming out, not just by
-        // passing degenerate corners.
+        // in the top-left corner. Corners on one parallel or one meridian
+        // reach this exactly, since they project to the same y or x.
         if (!denominator) return null;
 
         a13 = (sumX * dy2 - dx2 * sumY) / denominator;

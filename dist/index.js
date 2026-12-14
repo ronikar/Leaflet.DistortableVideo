@@ -53,9 +53,8 @@
             // the quad has collapsed onto a line and no projective map exists. Left
             // undivided this yields Infinity or NaN, which the browser rejects as a
             // whole - dropping the transform and painting the video at viewport size
-            // in the top-left corner. Rounding to integer pixels makes a thin quad
-            // reach this exactly, so it is reachable by zooming out, not just by
-            // passing degenerate corners.
+            // in the top-left corner. Corners on one parallel or one meridian
+            // reach this exactly, since they project to the same y or x.
             if (!denominator) return null;
 
             a13 = (sumX * dy2 - dx2 * sumY) / denominator;
@@ -228,16 +227,19 @@
             this._image.style.width = size.x + 'px';
             this._image.style.height = size.y + 'px';
 
-            const target = _getTargetCorners(this._corners, (point) => {
-                const { x, y } = this._map.latLngToLayerPoint(point);
-                return { x: Math.round(x), y: Math.round(y) };
-            });
+            // Layer points as they are, not rounded to whole pixels as Leaflet 1's
+            // latLngToLayerPoint() rounds them (Leaflet 2's does not). A zoom
+            // scales the drawing, so a rounded corner ended the zoom up to 0.7px
+            // times the zoom scale from where the redraw after it put the corner,
+            // and the video jumped: an axis-aligned box zoomed in 3 levels came
+            // off its corners by 5.6px and jumped by as much at zoomend. These are
+            // the points the zoom scales to exactly.
+            const pixelOrigin = this._map.getPixelOrigin();
+            const target = _getTargetCorners(this._corners,
+                (point) => this._map.project(point).subtract(pixelOrigin));
 
             this._projection = this._projectVideoOnMap(origin, target);
-            // The rounded point topLeft is drawn on. _animateZoom() scales the
-            // drawing from it, so that corner ends the zoom exactly where Leaflet
-            // puts it; scaling from the unrounded point would leave it up to 0.7px
-            // times the zoom scale off.
+            // The point topLeft is drawn on, which _animateZoom() scales about.
             this._zoomAnchor = target.topLeft;
 
             // An identity translate and scale in front of the projection, so that

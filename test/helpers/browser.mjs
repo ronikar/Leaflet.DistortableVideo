@@ -170,6 +170,11 @@ export function cornerErrors(page, { layer = '__layer', corners = '__corners' } 
  * paused, and that redraws the video at the final zoom. The animations are
  * then resumed and this waits for zoomend.
  *
+ * `jump` is how far each corner moves between the last frame of the transition
+ * and the redraw at zoomend. Nothing marks the end of the transition, so a
+ * transition that ends off the corners shows up as a visible jump here even
+ * when the redraw puts the video back exactly.
+ *
  * Runs in the page. `layer` and `corners` name window globals.
  */
 export function zoomDrift(page, { delta, fraction = 0.5, layer = '__layer', corners = '__corners' }) {
@@ -202,6 +207,11 @@ export function zoomDrift(page, { delta, fraction = 0.5, layer = '__layer', corn
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
         const fromZoom = map.getZoom();
+        // Registered before the zoom starts, so it cannot be missed.
+        const zoomEnded = new Promise((resolve, reject) => {
+            map.once('zoomend', resolve);
+            setTimeout(() => reject(new Error('zoomend did not fire')), 5000);
+        });
         const frozen = await new Promise((resolve, reject) => {
             // Leaflet starts the zoom in an animation frame, setting each layer's
             // end transform in its zoomanim handler. The microtask runs once
@@ -215,6 +225,12 @@ export function zoomDrift(page, { delta, fraction = 0.5, layer = '__layer', corn
 
                     const targets = animations.map((a) => a.effect.target);
                     const drawn = videoCorners(), expected = markerCorners();
+
+                    // The last frame of the transition, then back to where it was.
+                    animations.forEach((a) => { a.currentTime = a.effect.getComputedTiming().duration; });
+                    const last = videoCorners();
+                    animations.forEach((a) => { a.currentTime = a.effect.getComputedTiming().duration * fraction; });
+
                     resolve({
                         animated: {
                             video: targets.includes(video),
@@ -222,6 +238,7 @@ export function zoomDrift(page, { delta, fraction = 0.5, layer = '__layer', corn
                         },
                         drift: order.map((_, i) => Math.hypot(drawn[i].x - expected[i].x, drawn[i].y - expected[i].y)),
                         markerTravel: Math.max(...expected.map((p, i) => Math.hypot(p.x - start[i].x, p.y - start[i].y))),
+                        last,
                     });
                     animations.forEach((a) => a.play());
                 } catch (error) {
@@ -231,13 +248,16 @@ export function zoomDrift(page, { delta, fraction = 0.5, layer = '__layer', corn
             map.setZoom(fromZoom + delta, { animate: true });
         });
 
-        // Registered well before Leaflet's 250ms timer ends the zoom.
-        await new Promise((resolve, reject) => {
-            map.once('zoomend', resolve);
-            setTimeout(() => reject(new Error('zoomend did not fire')), 5000);
-        });
+        await zoomEnded;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const redrawn = videoCorners();
+        const { last, ...result } = frozen;
         markers.forEach((m) => m.remove());
-        return { ...frozen, zoom: [fromZoom, map.getZoom()] };
+        return {
+            ...result,
+            jump: order.map((_, i) => Math.hypot(redrawn[i].x - last[i].x, redrawn[i].y - last[i].y)),
+            zoom: [fromZoom, map.getZoom()],
+        };
     }, { delta, fraction, layer, corners });
 }
 

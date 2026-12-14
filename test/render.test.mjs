@@ -119,12 +119,32 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
     // were hundreds of pixels from the ground they belong on, on every build and
     // in every browser. The test above passes regardless, because a quad that
     // is nearly a parallelogram drifts only ~10px and it checks widths alone.
-    for (const [direction, delta] of [['in', 1], ['out', -1]]) {
-        test(`the video stays on its corners half-way through zooming ${direction}`, async (t) => {
+    //
+    // The box zoomed in 3 levels holds the fix itself to account. Its first
+    // version drew corners rounded to whole pixels, which the zoom then scaled:
+    // a box, which 1.2.0 kept on its corners, came 5.6px off them mid-zoom and
+    // jumped as far when the zoom ended.
+    const zooms = [
+        { name: 'the video stays on its corners half-way through zooming in', shape: 'trapezoid', delta: 1 },
+        { name: 'the video stays on its corners half-way through zooming out', shape: 'trapezoid', delta: -1 },
+        { name: 'an axis-aligned box stays on its corners half-way through zooming in 3 levels', shape: 'bounds', delta: 3 },
+    ];
+    for (const { name, shape, delta } of zooms) {
+        test(name, async (t) => {
             if (browser.unavailable) return t.skip(browser.unavailable);
-            const { context, page } = await open(build, 'shape=trapezoid');
+            const { context, page } = await open(build, `shape=${shape}`);
             try {
-                const result = await zoomDrift(page, { delta, fraction: 0.5 });
+                // A box is given as bounds, so its corners are worked out here
+                // rather than read back from the plugin under test.
+                const corners = shape === 'bounds' ? '__box' : '__corners';
+                await page.evaluate(() => {
+                    const b = new L.LatLngBounds(window.__bounds);
+                    window.__box = {
+                        topLeft: b.getNorthWest(), topRight: b.getNorthEast(),
+                        bottomRight: b.getSouthEast(), bottomLeft: b.getSouthWest(),
+                    };
+                });
+                const result = await zoomDrift(page, { delta, fraction: 0.5, corners });
 
                 assert.deepEqual(result.animated, { video: true, markers: 4 },
                     'precondition: the video and the four reference markers were all mid-transition');
@@ -136,8 +156,11 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
                 assert.ok(worst <= TOLERANCE,
                     `mid-zoom the video's corners are ${result.drift.map((d) => d.toFixed(1)).join(', ')}px `
                     + `from where the map draws them (max ${TOLERANCE})`);
+                assert.ok(Math.max(...result.jump) <= TOLERANCE,
+                    `when the zoom ends the video's corners jump ${result.jump.map((d) => d.toFixed(1)).join(', ')}px `
+                    + `from the transition's last frame to the redraw (max ${TOLERANCE})`);
 
-                for (const [i, error] of (await cornerErrors(page)).entries()) {
+                for (const [i, error] of (await cornerErrors(page, { corners })).entries()) {
                     assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out once the zoom ends`);
                 }
                 assert.deepEqual(await page.evaluate(() => window.__errors), []);
