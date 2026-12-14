@@ -8,7 +8,7 @@ Changes are recorded as they land, under a `## <next version> — Unreleased`
 heading. `npm version` puts the release date in its place, and stops a release
 that has no such heading.
 
-## 1.3.0 — Unreleased
+## 1.3.0 — 2026-12-14
 
 ### Added
 - An ES module build, `dist/index.mjs`, and a minified `dist/index.min.mjs`
