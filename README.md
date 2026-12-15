@@ -157,22 +157,47 @@ npm install leaflet leaflet-distortable-video
 Import the plugin's named exports: the factory `distortableVideoOverlay` and the class
 `DistortableVideoOverlay`, which extends `L.VideoOverlay`.
 
-Leaflet 2's package is an ES module with named exports only, and `npm install leaflet` still
-installs Leaflet 1, so for Leaflet 2 ask for the beta:
-
-```sh
-npm install leaflet@beta leaflet-distortable-video
-```
-
-The same code works on both majors:
+Leaflet 1:
 
 ```js
 import 'leaflet/dist/leaflet.css';
 import * as L from 'leaflet';
 import { distortableVideoOverlay } from 'leaflet-distortable-video';
 
-// `map` and `corners` as in the quick start.
+const map = new L.Map('map').setView([22, -115], 4);
+
+const corners = {
+  topLeft: new L.LatLng(24.169729, -133.16373),
+  topRight: new L.LatLng(37.034354, -107.182968),
+  bottomRight: new L.LatLng(21.477765, -96.83627),
+  bottomLeft: new L.LatLng(6.98185, -122.817032)
+};
+
 distortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
+```
+
+Leaflet 2, whose package is an ES module with named exports only. `npm install leaflet` still
+installs Leaflet 1, so ask for the beta:
+
+```sh
+npm install leaflet@beta leaflet-distortable-video
+```
+
+```js
+import 'leaflet/dist/leaflet.css';
+import { Map, LatLng } from 'leaflet';
+import { DistortableVideoOverlay } from 'leaflet-distortable-video';
+
+const map = new Map('map').setView([22, -115], 4);
+
+const corners = {
+  topLeft: new LatLng(24.169729, -133.16373),
+  topRight: new LatLng(37.034354, -107.182968),
+  bottomRight: new LatLng(21.477765, -96.83627),
+  bottomLeft: new LatLng(6.98185, -122.817032)
+};
+
+new DistortableVideoOverlay('pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
 ```
 
 A default import (`import distortableVideoOverlay from 'leaflet-distortable-video'`) is the factory.
