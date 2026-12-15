@@ -18,7 +18,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    BUILDS, TOLERANCE, useBrowser, isVersion, cornerErrors, probeVisibility, zoomDrift,
+    BUILDS, TOLERANCE, useBrowser, isVersion, assertOnCorners, probeVisibility, zoomDrift,
 } from './helpers/browser.mjs';
 
 const browser = useBrowser();
@@ -41,21 +41,17 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
     // is what Leaflet 2's clipping box around overlay images does to a video
     // whose _reset no longer sizes that box. Chrome then pauses the muted
     // autoplay video too, so this also checks that it keeps playing.
-    test('the video is visible on the map and plays', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const result = await probeVisibility(page);
+    test('the video is visible on the map and plays', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const result = await probeVisibility(page);
 
-            assert.deepEqual(result.blockers, [], 'nothing between the video and its pane may hide it');
-            assert.deepEqual(result.missed, [], 'the video must be the topmost element inside its quad');
-            assert.ok(result.size[0] > 100 && result.size[1] > 100, `the video is drawn ${result.size.join('x')}`);
-            assert.equal(result.playing.paused, false,
-                `the autoplay video must not be paused: ${JSON.stringify(result.playing)}`);
-            assert.ok(result.playing.advanced, `the video's time must advance: ${JSON.stringify(result.playing)}`);
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+        assert.deepEqual(result.blockers, [], 'nothing between the video and its pane may hide it');
+        assert.deepEqual(result.missed, [], 'the video must be the topmost element inside its quad');
+        assert.ok(result.size[0] > 100 && result.size[1] > 100, `the video is drawn ${result.size.join('x')}`);
+        assert.equal(result.playing.paused, false,
+            `the autoplay video must not be paused: ${JSON.stringify(result.playing)}`);
+        assert.ok(result.playing.advanced, `the video's time must advance: ${JSON.stringify(result.playing)}`);
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
     // Leaflet eases zoom-animated layers with a CSS transition that applies only
     // to elements marked leaflet-zoom-animated. If the video is not covered by it,
@@ -129,9 +125,7 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
                 + `jumping between frames ${gap}ms apart; `
                 + `video transition while animating: ${transitions.join(' | ')}`);
 
-            for (const [i, error] of (await cornerErrors(page)).entries()) {
-                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out after the animated zoom`);
-            }
+            await assertOnCorners(page, { when: 'after the animated zoom' });
             assert.deepEqual(await page.evaluate(() => window.__errors), []);
         } finally { await context.close(); }
     });
@@ -153,465 +147,389 @@ for (const build of BUILDS) describe(`rendering (Leaflet ${build.name})`, () => 
         { name: 'an axis-aligned box stays on its corners half-way through zooming in 3 levels', shape: 'bounds', delta: 3 },
     ];
     for (const { name, shape, delta } of zooms) {
-        test(name, async (t) => {
-            if (browser.unavailable) return t.skip(browser.unavailable);
-            const { context, page } = await open(build, `shape=${shape}`);
-            try {
-                // A box is given as bounds, so its corners are worked out here
-                // rather than read back from the plugin under test.
-                const corners = shape === 'bounds' ? '__box' : '__corners';
-                await page.evaluate(() => {
-                    const b = new L.LatLngBounds(window.__bounds);
-                    window.__box = {
-                        topLeft: b.getNorthWest(), topRight: b.getNorthEast(),
-                        bottomRight: b.getSouthEast(), bottomLeft: b.getSouthWest(),
-                    };
-                });
-                const result = await zoomDrift(page, { delta, fraction: 0.5, corners });
+        test(name, (t) => browser.withPage(t, build, `shape=${shape}`, async (page) => {
+            // A box is given as bounds, so its corners are worked out here
+            // rather than read back from the plugin under test.
+            const corners = shape === 'bounds' ? '__box' : '__corners';
+            await page.evaluate(() => {
+                const b = new L.LatLngBounds(window.__bounds);
+                window.__box = {
+                    topLeft: b.getNorthWest(), topRight: b.getNorthEast(),
+                    bottomRight: b.getSouthEast(), bottomLeft: b.getSouthWest(),
+                };
+            });
+            const result = await zoomDrift(page, { delta, fraction: 0.5, corners });
 
-                assert.deepEqual(result.animated, { video: true, markers: 4 },
-                    'precondition: the video and the four reference markers were all mid-transition');
-                assert.ok(result.markerTravel > 20,
-                    `precondition: the frozen frame is part-way through a zoom (markers moved ${result.markerTravel.toFixed(1)}px)`);
-                assert.equal(result.zoom[1], result.zoom[0] + delta, 'precondition: the zoom completed');
+            assert.deepEqual(result.animated, { video: true, markers: 4 },
+                'precondition: the video and the four reference markers were all mid-transition');
+            assert.ok(result.markerTravel > 20,
+                `precondition: the frozen frame is part-way through a zoom (markers moved ${result.markerTravel.toFixed(1)}px)`);
+            assert.equal(result.zoom[1], result.zoom[0] + delta, 'precondition: the zoom completed');
 
-                const worst = Math.max(...result.drift);
-                assert.ok(worst <= TOLERANCE,
-                    `mid-zoom the video's corners are ${result.drift.map((d) => d.toFixed(1)).join(', ')}px `
-                    + `from where the map draws them (max ${TOLERANCE})`);
-                assert.ok(Math.max(...result.jump) <= TOLERANCE,
-                    `when the zoom ends the video's corners jump ${result.jump.map((d) => d.toFixed(1)).join(', ')}px `
-                    + `from the transition's last frame to the redraw (max ${TOLERANCE})`);
+            const worst = Math.max(...result.drift);
+            assert.ok(worst <= TOLERANCE,
+                `mid-zoom the video's corners are ${result.drift.map((d) => d.toFixed(1)).join(', ')}px `
+                + `from where the map draws them (max ${TOLERANCE})`);
+            assert.ok(Math.max(...result.jump) <= TOLERANCE,
+                `when the zoom ends the video's corners jump ${result.jump.map((d) => d.toFixed(1)).join(', ')}px `
+                + `from the transition's last frame to the redraw (max ${TOLERANCE})`);
 
-                for (const [i, error] of (await cornerErrors(page, { corners })).entries()) {
-                    assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out once the zoom ends`);
-                }
-                assert.deepEqual(await page.evaluate(() => window.__errors), []);
-            } finally { await context.close(); }
-        });
+            await assertOnCorners(page, { corners, when: 'once the zoom ends' });
+            assert.deepEqual(await page.evaluate(() => window.__errors), []);
+        }));
     }
 
-    test('a general quad lands on its four corners', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
-            assert.doesNotMatch(transform, /NaN|Infinity/, 'transform must be finite');
-            assert.notEqual(transform, 'none', 'a transform must be applied');
+    test('a general quad lands on its four corners', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
+        assert.doesNotMatch(transform, /NaN|Infinity/, 'transform must be finite');
+        assert.notEqual(transform, 'none', 'a transform must be applied');
 
-            for (const [i, error] of (await cornerErrors(page)).entries()) {
-                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
-            }
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+        await assertOnCorners(page);
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
-    test('an axis-aligned box still renders', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=bounds');
-        try {
-            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
-            assert.doesNotMatch(transform, /NaN|Infinity/);
-            assert.notEqual(transform, 'none');
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+    test('an axis-aligned box still renders', (t) => browser.withPage(t, build, 'shape=bounds', async (page) => {
+        const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
+        assert.doesNotMatch(transform, /NaN|Infinity/);
+        assert.notEqual(transform, 'none');
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
     // 1.0.0: getEvents never bound resize, so the first _reset bailed on a 0x0
     // viewport and nothing retried. The video kept no transform and no size.
-    test('a map built in a hidden container recovers when shown', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners&hidden=1');
-        try {
-            assert.equal(await page.evaluate(() => window.__layer.getElement().style.transform), '',
-                'precondition: nothing is drawn while the container is hidden');
+    test('a map built in a hidden container recovers when shown', (t) => browser.withPage(t, build, 'shape=corners&hidden=1', async (page) => {
+        assert.equal(await page.evaluate(() => window.__layer.getElement().style.transform), '',
+            'precondition: nothing is drawn while the container is hidden');
 
-            await page.evaluate(() => {
-                document.getElementById('wrap').className = '';
-                window.__map.invalidateSize();
-            });
-            await page.waitForFunction(() => {
-                const t = window.__layer.getElement().style.transform;
-                return t !== '' && !t.includes('NaN');
-            }, null, { timeout: 10000 });
+        await page.evaluate(() => {
+            document.getElementById('wrap').className = '';
+            window.__map.invalidateSize();
+        });
+        await page.waitForFunction(() => {
+            const t = window.__layer.getElement().style.transform;
+            return t !== '' && !t.includes('NaN');
+        }, null, { timeout: 10000 });
 
-            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
-            assert.notEqual(transform, 'none', 'a transform must be applied once the container has a size');
-            assert.doesNotMatch(transform, /NaN|Infinity/);
+        const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
+        assert.notEqual(transform, 'none', 'a transform must be applied once the container has a size');
+        assert.doesNotMatch(transform, /NaN|Infinity/);
 
-            for (const [i, error] of (await cornerErrors(page)).entries()) {
-                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out after reveal`);
-            }
-        } finally { await context.close(); }
-    });
+        await assertOnCorners(page, { when: 'after reveal' });
+    }));
 
     // Three corners on one line: distinct, so areSomeCornersEqual passes it to the
     // projective solver, whose determinant is zero. Before the guard this produced
     // matrix3d(Infinity, ...), which the browser rejects wholesale - the video lost
     // its transform and painted at viewport size over the top-left of the map.
-    test('a collapsed quad falls back instead of emitting a broken matrix', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=degenerate');
-        try {
-            const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
-            assert.doesNotMatch(transform, /NaN|Infinity/, 'a degenerate quad must not produce a broken matrix');
-            assert.notEqual(transform, 'none', 'the browser must have accepted the transform');
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+    test('a collapsed quad falls back instead of emitting a broken matrix', (t) => browser.withPage(t, build, 'shape=degenerate', async (page) => {
+        const transform = await page.evaluate(() => getComputedStyle(window.__layer.getElement()).transform);
+        assert.doesNotMatch(transform, /NaN|Infinity/, 'a degenerate quad must not produce a broken matrix');
+        assert.notEqual(transform, 'none', 'the browser must have accepted the transform');
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
-    test('panning and zooming keep the overlay on its corners', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const before = await page.evaluate(() => window.__layer.getElement().style.transform);
-            await page.evaluate(() => {
-                window.__map.panBy([180, 120], { animate: false });
-                window.__map.setZoom(window.__map.getZoom() + 1, { animate: false });
-            });
-            await page.waitForFunction(
-                (previous) => window.__layer.getElement().style.transform !== previous,
-                before, { timeout: 10000 });
+    test('panning and zooming keep the overlay on its corners', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const before = await page.evaluate(() => window.__layer.getElement().style.transform);
+        await page.evaluate(() => {
+            window.__map.panBy([180, 120], { animate: false });
+            window.__map.setZoom(window.__map.getZoom() + 1, { animate: false });
+        });
+        await page.waitForFunction(
+            (previous) => window.__layer.getElement().style.transform !== previous,
+            before, { timeout: 10000 });
 
-            for (const [i, error] of (await cornerErrors(page)).entries()) {
-                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out after pan and zoom`);
-            }
-        } finally { await context.close(); }
-    });
+        await assertOnCorners(page, { when: 'after pan and zoom' });
+    }));
 });
 
 // _bounds used to hold the plain corners object the projection wants, so every
 // inherited method that expected a LatLngBounds threw on it.
 for (const build of BUILDS) describe(`layer api (Leaflet ${build.name})`, () => {
-    test('getBounds returns a real LatLngBounds around the corners', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const result = await page.evaluate(() => {
-                const bounds = window.__layer.getBounds();
-                const c = window.__corners;
-                return {
-                    version: window.__leafletVersion,
-                    isLatLngBounds: bounds instanceof L.LatLngBounds,
-                    north: bounds.getNorth(), south: bounds.getSouth(),
-                    east: bounds.getEast(), west: bounds.getWest(),
-                    expected: {
-                        north: Math.max(c.topLeft.lat, c.topRight.lat, c.bottomRight.lat, c.bottomLeft.lat),
-                        south: Math.min(c.topLeft.lat, c.topRight.lat, c.bottomRight.lat, c.bottomLeft.lat),
-                        east: Math.max(c.topLeft.lng, c.topRight.lng, c.bottomRight.lng, c.bottomLeft.lng),
-                        west: Math.min(c.topLeft.lng, c.topRight.lng, c.bottomRight.lng, c.bottomLeft.lng),
-                    },
-                };
-            });
+    test('getBounds returns a real LatLngBounds around the corners', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const result = await page.evaluate(() => {
+            const bounds = window.__layer.getBounds();
+            const c = window.__corners;
+            return {
+                version: window.__leafletVersion,
+                isLatLngBounds: bounds instanceof L.LatLngBounds,
+                north: bounds.getNorth(), south: bounds.getSouth(),
+                east: bounds.getEast(), west: bounds.getWest(),
+                expected: {
+                    north: Math.max(c.topLeft.lat, c.topRight.lat, c.bottomRight.lat, c.bottomLeft.lat),
+                    south: Math.min(c.topLeft.lat, c.topRight.lat, c.bottomRight.lat, c.bottomLeft.lat),
+                    east: Math.max(c.topLeft.lng, c.topRight.lng, c.bottomRight.lng, c.bottomLeft.lng),
+                    west: Math.min(c.topLeft.lng, c.topRight.lng, c.bottomRight.lng, c.bottomLeft.lng),
+                },
+            };
+        });
 
-            assert.ok(isVersion(result.version, build.version),
-                `fixture must be running Leaflet ${build.version}, got ${result.version}`);
-            assert.ok(result.isLatLngBounds, 'getBounds() must return a LatLngBounds');
-            for (const edge of ['north', 'south', 'east', 'west']) {
-                assert.equal(result[edge], result.expected[edge], `${edge} edge must hug the corners`);
+        assert.ok(isVersion(result.version, build.version),
+            `fixture must be running Leaflet ${build.version}, got ${result.version}`);
+        assert.ok(result.isLatLngBounds, 'getBounds() must return a LatLngBounds');
+        for (const edge of ['north', 'south', 'east', 'west']) {
+            assert.equal(result[edge], result.expected[edge], `${edge} edge must hug the corners`);
+        }
+    }));
+
+    test('the inherited LatLngBounds consumers all work', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const failures = await page.evaluate(() => {
+            const layer = window.__layer, map = window.__map, bad = [];
+            const checks = {
+                'getBounds().getCenter()': () => layer.getBounds().getCenter(),
+                'getBounds().contains()': () => layer.getBounds().contains(new L.LatLng(20, -115)),
+                'getCenter()': () => layer.getCenter(),
+                'map.fitBounds(getBounds())': () => map.fitBounds(layer.getBounds()),
+                'bindPopup + openPopup': () => { layer.bindPopup('x'); layer.openPopup(); },
+                'featureGroup.getBounds()': () => new L.FeatureGroup([layer]).getBounds(),
+            };
+            for (const [name, fn] of Object.entries(checks)) {
+                try { fn(); } catch (e) { bad.push(`${name}: ${e.message.split('\n')[0]}`); }
             }
-        } finally { await context.close(); }
-    });
+            return bad;
+        });
 
-    test('the inherited LatLngBounds consumers all work', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const failures = await page.evaluate(() => {
-                const layer = window.__layer, map = window.__map, bad = [];
-                const checks = {
-                    'getBounds().getCenter()': () => layer.getBounds().getCenter(),
-                    'getBounds().contains()': () => layer.getBounds().contains(new L.LatLng(20, -115)),
-                    'getCenter()': () => layer.getCenter(),
-                    'map.fitBounds(getBounds())': () => map.fitBounds(layer.getBounds()),
-                    'bindPopup + openPopup': () => { layer.bindPopup('x'); layer.openPopup(); },
-                    'featureGroup.getBounds()': () => new L.FeatureGroup([layer]).getBounds(),
-                };
-                for (const [name, fn] of Object.entries(checks)) {
-                    try { fn(); } catch (e) { bad.push(`${name}: ${e.message.split('\n')[0]}`); }
-                }
-                return bad;
-            });
+        assert.deepEqual(failures, [], 'no inherited LatLngBounds consumer may throw');
+    }));
 
-            assert.deepEqual(failures, [], 'no inherited LatLngBounds consumer may throw');
-        } finally { await context.close(); }
-    });
+    test('getCorners round-trips the quad that getBounds cannot express', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const result = await page.evaluate(() => {
+            const corners = window.__layer.getCorners();
+            const same = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'].every((k) =>
+                corners[k].lat === window.__corners[k].lat && corners[k].lng === window.__corners[k].lng);
 
-    test('getCorners round-trips the quad that getBounds cannot express', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const result = await page.evaluate(() => {
-                const corners = window.__layer.getCorners();
-                const same = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'].every((k) =>
-                    corners[k].lat === window.__corners[k].lat && corners[k].lng === window.__corners[k].lng);
+            // The hull is not the quad: its north-west is a point no corner
+            // sits on, which is exactly what getBounds() alone cannot express.
+            const northWest = window.__layer.getBounds().getNorthWest();
+            const hullIsWider = northWest.lat !== corners.topLeft.lat
+                || northWest.lng !== corners.topLeft.lng;
 
-                // The hull is not the quad: its north-west is a point no corner
-                // sits on, which is exactly what getBounds() alone cannot express.
-                const northWest = window.__layer.getBounds().getNorthWest();
-                const hullIsWider = northWest.lat !== corners.topLeft.lat
-                    || northWest.lng !== corners.topLeft.lng;
+            return { same, hullIsWider };
+        });
 
-                return { same, hullIsWider };
-            });
-
-            assert.ok(result.same, 'getCorners() must return the corners as given');
-            assert.ok(result.hullIsWider, 'precondition: the fixture quad is not axis-aligned');
-        } finally { await context.close(); }
-    });
+        assert.ok(result.same, 'getCorners() must return the corners as given');
+        assert.ok(result.hullIsWider, 'precondition: the fixture quad is not axis-aligned');
+    }));
 
     // 1.2.0 stored the corners as it was given them, so corners passed as
     // [lat, lng] or {lat, lng}, which it placed correctly, came back from
     // getCorners() without .lat or .distanceTo(), though the types promise
     // LatLngs. It also kept the caller's own object, so changing that object
     // afterwards changed getCorners() without moving the video.
-    test('getCorners returns LatLngs whatever form the corners were given in', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none', { video: false });
-        try {
-            const result = await page.evaluate(() => {
-                const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
-                const expected = order.map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
-                const inputs = {
-                    'array of [lat, lng]': {
-                        make: () => expected.map(([lat, lng]) => [lat, lng]),
-                        mutate: (given) => { given[0][0] = 0; given[1] = [0, 0]; },
-                    },
-                    'array of {lat, lng}': {
-                        make: () => expected.map(([lat, lng]) => ({ lat, lng })),
-                        mutate: (given) => { given[0].lat = 0; given[1] = { lat: 0, lng: 0 }; },
-                    },
-                    'named corners of [lat, lng]': {
-                        make: () => Object.fromEntries(order.map((k, i) => [k, [...expected[i]]])),
-                        mutate: (given) => { given.topLeft[0] = 0; given.topRight = [0, 0]; },
-                    },
-                };
+    test('getCorners returns LatLngs whatever form the corners were given in', (t) => browser.withPage(t, build, 'layer=none', { video: false }, async (page) => {
+        const result = await page.evaluate(() => {
+            const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+            const expected = order.map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
+            const inputs = {
+                'array of [lat, lng]': {
+                    make: () => expected.map(([lat, lng]) => [lat, lng]),
+                    mutate: (given) => { given[0][0] = 0; given[1] = [0, 0]; },
+                },
+                'array of {lat, lng}': {
+                    make: () => expected.map(([lat, lng]) => ({ lat, lng })),
+                    mutate: (given) => { given[0].lat = 0; given[1] = { lat: 0, lng: 0 }; },
+                },
+                'named corners of [lat, lng]': {
+                    make: () => Object.fromEntries(order.map((k, i) => [k, [...expected[i]]])),
+                    mutate: (given) => { given.topLeft[0] = 0; given.topRight = [0, 0]; },
+                },
+            };
 
-                const out = {};
-                for (const [name, { make, mutate }] of Object.entries(inputs)) {
-                    const read = (layer) => {
-                        const corners = layer.getCorners();
-                        return {
-                            latLngs: order.every((k) => corners[k] instanceof L.LatLng),
-                            values: order.map((k) => [corners[k].lat, corners[k].lng]),
-                            distance: (() => {
-                                try { return corners.topLeft.distanceTo(corners.bottomRight); } catch (e) { return e.message; }
-                            })(),
-                        };
+            const out = {};
+            for (const [name, { make, mutate }] of Object.entries(inputs)) {
+                const read = (layer) => {
+                    const corners = layer.getCorners();
+                    return {
+                        latLngs: order.every((k) => corners[k] instanceof L.LatLng),
+                        values: order.map((k) => [corners[k].lat, corners[k].lng]),
+                        distance: (() => {
+                            try { return corners.topLeft.distanceTo(corners.bottomRight); } catch (e) { return e.message; }
+                        })(),
                     };
-                    const given = make();
-                    const layer = new L.DistortableVideoOverlay(window.__videoUrl, given, { autoplay: false });
-                    const constructed = read(layer);
-                    mutate(given);
-                    const afterMutation = read(layer).values;
-
-                    const viaSetCorners = new L.DistortableVideoOverlay(window.__videoUrl, window.__bounds, { autoplay: false });
-                    viaSetCorners.setCorners(make());
-                    out[name] = { constructed, afterMutation, setCorners: read(viaSetCorners) };
-                }
-                return {
-                    expected, out,
-                    distance: window.__corners.topLeft.distanceTo(window.__corners.bottomRight),
                 };
-            });
-
-            const want = { latLngs: true, values: result.expected, distance: result.distance };
-            for (const [name, got] of Object.entries(result.out)) {
-                assert.deepEqual(got.constructed, want, `${name}: getCorners() after the constructor`);
-                assert.deepEqual(got.setCorners, want, `${name}: getCorners() after setCorners()`);
-                assert.deepEqual(got.afterMutation, result.expected,
-                    `${name}: changing the caller's input afterwards must not change getCorners()`);
-            }
-        } finally { await context.close(); }
-    });
-
-    test('LatLng corners keep their identity, in a corners object of their own', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none', { video: false });
-        try {
-            const result = await page.evaluate(() => {
-                const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
-                const given = Object.assign({}, window.__corners);
+                const given = make();
                 const layer = new L.DistortableVideoOverlay(window.__videoUrl, given, { autoplay: false });
-                const corners = layer.getCorners();
-                const identity = order.every((k) => corners[k] === given[k]);
-                const ownObject = corners !== given;
-                given.topLeft = new L.LatLng(0, 0);
+                const constructed = read(layer);
+                mutate(given);
+                const afterMutation = read(layer).values;
 
-                const array = order.map((k) => window.__corners[k]);
-                const fromArray = new L.DistortableVideoOverlay(window.__videoUrl, array, { autoplay: false }).getCorners();
-                return {
-                    identity, ownObject,
-                    unchanged: layer.getCorners().topLeft === window.__corners.topLeft,
-                    arrayIdentity: order.every((k, i) => fromArray[k] === array[i]),
-                };
-            });
+                const viaSetCorners = new L.DistortableVideoOverlay(window.__videoUrl, window.__bounds, { autoplay: false });
+                viaSetCorners.setCorners(make());
+                out[name] = { constructed, afterMutation, setCorners: read(viaSetCorners) };
+            }
+            return {
+                expected, out,
+                distance: window.__corners.topLeft.distanceTo(window.__corners.bottomRight),
+            };
+        });
 
-            assert.deepEqual(result, { identity: true, ownObject: true, unchanged: true, arrayIdentity: true });
-        } finally { await context.close(); }
-    });
+        const want = { latLngs: true, values: result.expected, distance: result.distance };
+        for (const [name, got] of Object.entries(result.out)) {
+            assert.deepEqual(got.constructed, want, `${name}: getCorners() after the constructor`);
+            assert.deepEqual(got.setCorners, want, `${name}: getCorners() after setCorners()`);
+            assert.deepEqual(got.afterMutation, result.expected,
+                `${name}: changing the caller's input afterwards must not change getCorners()`);
+        }
+    }));
+
+    test('LatLng corners keep their identity, in a corners object of their own', (t) => browser.withPage(t, build, 'layer=none', { video: false }, async (page) => {
+        const result = await page.evaluate(() => {
+            const order = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
+            const given = Object.assign({}, window.__corners);
+            const layer = new L.DistortableVideoOverlay(window.__videoUrl, given, { autoplay: false });
+            const corners = layer.getCorners();
+            const identity = order.every((k) => corners[k] === given[k]);
+            const ownObject = corners !== given;
+            given.topLeft = new L.LatLng(0, 0);
+
+            const array = order.map((k) => window.__corners[k]);
+            const fromArray = new L.DistortableVideoOverlay(window.__videoUrl, array, { autoplay: false }).getCorners();
+            return {
+                identity, ownObject,
+                unchanged: layer.getCorners().topLeft === window.__corners.topLeft,
+                arrayIdentity: order.every((k, i) => fromArray[k] === array[i]),
+            };
+        });
+
+        assert.deepEqual(result, { identity: true, ownObject: true, unchanged: true, arrayIdentity: true });
+    }));
 
     // Corners given as [lat, lng] still land where LatLng corners do.
-    test('corners given as [lat, lng] land on the same ground', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none', { video: false });
-        try {
-            await page.evaluate(() => {
-                const tuples = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
-                    .map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
-                window.__tuples = new L.DistortableVideoOverlay(window.__videoUrl, tuples, { autoplay: false })
-                    .addTo(window.__map);
-            });
-            for (const [i, error] of (await cornerErrors(page, { layer: '__tuples' })).entries()) {
-                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
-            }
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+    test('corners given as [lat, lng] land on the same ground', (t) => browser.withPage(t, build, 'layer=none', { video: false }, async (page) => {
+        await page.evaluate(() => {
+            const tuples = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
+                .map((k) => [window.__corners[k].lat, window.__corners[k].lng]);
+            window.__tuples = new L.DistortableVideoOverlay(window.__videoUrl, tuples, { autoplay: false })
+                .addTo(window.__map);
+        });
+        await assertOnCorners(page, { layer: '__tuples' });
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
     // Documented, but nothing passed one before. Leaflet 2.0.0-alpha.1's own
     // VideoOverlay cannot take an element: its _initImage calls .map() on the
     // HTMLCollection of <source> children and throws "e.map is not a function".
     // So a stock VideoOverlay given an element decides whether this build can
     // take one, and where it cannot the plugin must fail the same way.
-    test('a <video> element works as the source', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none', { video: false });
-        try {
-            const result = await page.evaluate(() => {
-                const add = (Cls, bounds, name) => {
-                    // Leaflet uses a supplied element as it is: the autoplay,
-                    // loop and muted options only apply to a video it creates.
-                    const video = document.createElement('video');
-                    Object.assign(video, { muted: true, autoplay: true, loop: true, src: window.__videoUrl });
-                    try {
-                        const layer = window[name] = new Cls(video, bounds).addTo(window.__map);
-                        return { usesIt: layer.getElement() === video };
-                    } catch (e) {
-                        return { threw: e.message };
-                    }
-                };
-                return {
-                    stock: add(L.VideoOverlay, window.__bounds, '__stockElement'),
-                    plugin: add(L.DistortableVideoOverlay, window.__corners, '__element'),
-                };
+    test('a <video> element works as the source', (t) => browser.withPage(t, build, 'layer=none', { video: false }, async (page) => {
+        const result = await page.evaluate(() => {
+            const add = (Cls, bounds, name) => {
+                // Leaflet uses a supplied element as it is: the autoplay,
+                // loop and muted options only apply to a video it creates.
+                const video = document.createElement('video');
+                Object.assign(video, { muted: true, autoplay: true, loop: true, src: window.__videoUrl });
+                try {
+                    const layer = window[name] = new Cls(video, bounds).addTo(window.__map);
+                    return { usesIt: layer.getElement() === video };
+                } catch (e) {
+                    return { threw: e.message };
+                }
+            };
+            return {
+                stock: add(L.VideoOverlay, window.__bounds, '__stockElement'),
+                plugin: add(L.DistortableVideoOverlay, window.__corners, '__element'),
+            };
+        });
+
+        if (result.stock.threw) {
+            assert.deepEqual(result.plugin, result.stock, 'the plugin must fail exactly as stock VideoOverlay does');
+            return t.skip(`Leaflet ${build.name}'s own L.VideoOverlay throws on a <video> element: ${result.stock.threw}`);
+        }
+        assert.deepEqual(result.plugin, { usesIt: true }, 'the overlay draws the element it was given');
+
+        await page.waitForFunction(() => window.__element.getElement().readyState >= 2, null, { timeout: 20000 });
+        await assertOnCorners(page, { layer: '__element' });
+        const seen = await probeVisibility(page, { layer: '__element' });
+        assert.deepEqual(seen.blockers, []);
+        assert.deepEqual(seen.missed, [], 'the video must be the topmost element inside its quad');
+        assert.ok(seen.playing.advanced, `the video's time must advance: ${JSON.stringify(seen.playing)}`);
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
+
+    test('setBounds and setCorners both keep _bounds a LatLngBounds', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const result = await page.evaluate(() => {
+            const layer = window.__layer;
+
+            layer.setBounds([[10, -120], [30, -100]]);
+            const afterBounds = layer.getBounds() instanceof L.LatLngBounds;
+            const boundsCentre = layer.getCenter();
+
+            layer.setCorners({
+                topLeft: new L.LatLng(31, -128), topRight: new L.LatLng(33, -101),
+                bottomRight: new L.LatLng(14, -98), bottomLeft: new L.LatLng(12, -131),
             });
+            const afterCorners = layer.getBounds() instanceof L.LatLngBounds;
 
-            if (result.stock.threw) {
-                assert.deepEqual(result.plugin, result.stock, 'the plugin must fail exactly as stock VideoOverlay does');
-                return t.skip(`Leaflet ${build.name}'s own L.VideoOverlay throws on a <video> element: ${result.stock.threw}`);
-            }
-            assert.deepEqual(result.plugin, { usesIt: true }, 'the overlay draws the element it was given');
+            return {
+                afterBounds, afterCorners,
+                boundsCentre: [boundsCentre.lat, boundsCentre.lng],
+                north: layer.getBounds().getNorth(),
+                transform: window.__layer.getElement().style.transform,
+            };
+        });
 
-            await page.waitForFunction(() => window.__element.getElement().readyState >= 2, null, { timeout: 20000 });
-            for (const [i, error] of (await cornerErrors(page, { layer: '__element' })).entries()) {
-                assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
-            }
-            const seen = await probeVisibility(page, { layer: '__element' });
-            assert.deepEqual(seen.blockers, []);
-            assert.deepEqual(seen.missed, [], 'the video must be the topmost element inside its quad');
-            assert.ok(seen.playing.advanced, `the video's time must advance: ${JSON.stringify(seen.playing)}`);
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
-
-    test('setBounds and setCorners both keep _bounds a LatLngBounds', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const result = await page.evaluate(() => {
-                const layer = window.__layer;
-
-                layer.setBounds([[10, -120], [30, -100]]);
-                const afterBounds = layer.getBounds() instanceof L.LatLngBounds;
-                const boundsCentre = layer.getCenter();
-
-                layer.setCorners({
-                    topLeft: new L.LatLng(31, -128), topRight: new L.LatLng(33, -101),
-                    bottomRight: new L.LatLng(14, -98), bottomLeft: new L.LatLng(12, -131),
-                });
-                const afterCorners = layer.getBounds() instanceof L.LatLngBounds;
-
-                return {
-                    afterBounds, afterCorners,
-                    boundsCentre: [boundsCentre.lat, boundsCentre.lng],
-                    north: layer.getBounds().getNorth(),
-                    transform: window.__layer.getElement().style.transform,
-                };
-            });
-
-            assert.ok(result.afterBounds, 'setBounds() must leave a LatLngBounds behind');
-            assert.ok(result.afterCorners, 'setCorners() must leave a LatLngBounds behind');
-            assert.deepEqual(result.boundsCentre, [20, -110], 'centre of the box passed to setBounds');
-            assert.equal(result.north, 33, 'bounds must track the new corners');
-            assert.doesNotMatch(result.transform, /NaN|Infinity/);
-        } finally { await context.close(); }
-    });
+        assert.ok(result.afterBounds, 'setBounds() must leave a LatLngBounds behind');
+        assert.ok(result.afterCorners, 'setCorners() must leave a LatLngBounds behind');
+        assert.deepEqual(result.boundsCentre, [20, -110], 'centre of the box passed to setBounds');
+        assert.equal(result.north, 33, 'bounds must track the new corners');
+        assert.doesNotMatch(result.transform, /NaN|Infinity/);
+    }));
 
     // Leaflet 2 moved some of these from the image onto the clipping box it
     // wraps the image in, so they are judged by what the browser draws.
-    test('constructor options reach the layer and what it draws', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none', { video: false });
-        try {
-            const result = await page.evaluate(() => {
-                const layer = window.__layer = new L.DistortableVideoOverlay(window.__videoUrl, window.__corners, {
-                    opacity: 0.5, className: 'probe-a probe-b', muted: true, autoplay: true, loop: true,
-                }).addTo(window.__map);
+    test('constructor options reach the layer and what it draws', (t) => browser.withPage(t, build, 'layer=none', { video: false }, async (page) => {
+        const result = await page.evaluate(() => {
+            const layer = window.__layer = new L.DistortableVideoOverlay(window.__videoUrl, window.__corners, {
+                opacity: 0.5, className: 'probe-a probe-b', muted: true, autoplay: true, loop: true,
+            }).addTo(window.__map);
 
-                const video = layer.getElement(), pane = layer.getPane();
-                let drawn = 1;
+            const video = layer.getElement(), pane = layer.getPane();
+            let drawn = 1;
+            for (let el = video; el && el !== pane; el = el.parentElement) {
+                drawn *= parseFloat(getComputedStyle(el).opacity);
+            }
+            const { opacity, className, muted, autoplay, loop } = layer.options;
+            return {
+                options: { opacity, className, muted, autoplay, loop },
+                classes: [...video.classList], drawn,
+                element: { muted: video.muted, autoplay: video.autoplay, loop: video.loop },
+                // Leaflet itself only applies `muted` to the element since 1.7.
+                leafletMutes: 'muted' in new L.VideoOverlay(window.__videoUrl, window.__bounds).options,
+            };
+        });
+
+        assert.deepEqual(result.options,
+            { opacity: 0.5, className: 'probe-a probe-b', muted: true, autoplay: true, loop: true });
+        assert.ok(result.classes.includes('probe-a') && result.classes.includes('probe-b'),
+            `className must land on the video, which has: ${result.classes.join(' ')}`);
+        assert.ok(Math.abs(result.drawn - 0.5) < 0.01, `the video must be drawn at opacity 0.5, got ${result.drawn}`);
+        assert.equal(result.element.autoplay, true);
+        assert.equal(result.element.loop, true);
+        if (result.leafletMutes) assert.equal(result.element.muted, true, 'the video element must be muted');
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
+
+    test('setOpacity changes the opacity that is drawn', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const result = await page.evaluate(() => {
+            const layer = window.__layer, video = layer.getElement(), pane = layer.getPane();
+            const drawn = () => {
+                let opacity = 1;
                 for (let el = video; el && el !== pane; el = el.parentElement) {
-                    drawn *= parseFloat(getComputedStyle(el).opacity);
+                    opacity *= parseFloat(getComputedStyle(el).opacity);
                 }
-                const { opacity, className, muted, autoplay, loop } = layer.options;
-                return {
-                    options: { opacity, className, muted, autoplay, loop },
-                    classes: [...video.classList], drawn,
-                    element: { muted: video.muted, autoplay: video.autoplay, loop: video.loop },
-                    // Leaflet itself only applies `muted` to the element since 1.7.
-                    leafletMutes: 'muted' in new L.VideoOverlay(window.__videoUrl, window.__bounds).options,
-                };
-            });
+                return opacity;
+            };
+            const initial = drawn();
+            const returned = layer.setOpacity(0.4) === layer;
+            const faded = drawn();
+            layer.setOpacity(1);
+            return { initial, faded, restored: drawn(), returned };
+        });
 
-            assert.deepEqual(result.options,
-                { opacity: 0.5, className: 'probe-a probe-b', muted: true, autoplay: true, loop: true });
-            assert.ok(result.classes.includes('probe-a') && result.classes.includes('probe-b'),
-                `className must land on the video, which has: ${result.classes.join(' ')}`);
-            assert.ok(Math.abs(result.drawn - 0.5) < 0.01, `the video must be drawn at opacity 0.5, got ${result.drawn}`);
-            assert.equal(result.element.autoplay, true);
-            assert.equal(result.element.loop, true);
-            if (result.leafletMutes) assert.equal(result.element.muted, true, 'the video element must be muted');
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
-
-    test('setOpacity changes the opacity that is drawn', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const result = await page.evaluate(() => {
-                const layer = window.__layer, video = layer.getElement(), pane = layer.getPane();
-                const drawn = () => {
-                    let opacity = 1;
-                    for (let el = video; el && el !== pane; el = el.parentElement) {
-                        opacity *= parseFloat(getComputedStyle(el).opacity);
-                    }
-                    return opacity;
-                };
-                const initial = drawn();
-                const returned = layer.setOpacity(0.4) === layer;
-                const faded = drawn();
-                layer.setOpacity(1);
-                return { initial, faded, restored: drawn(), returned };
-            });
-
-            assert.ok(Math.abs(result.initial - 1) < 0.01, `drawn opaque by default, got ${result.initial}`);
-            assert.ok(Math.abs(result.faded - 0.4) < 0.01, `setOpacity(0.4) must draw at 0.4, got ${result.faded}`);
-            assert.ok(Math.abs(result.restored - 1) < 0.01, `setOpacity(1) must restore, got ${result.restored}`);
-            assert.ok(result.returned, 'setOpacity returns the layer');
-        } finally { await context.close(); }
-    });
+        assert.ok(Math.abs(result.initial - 1) < 0.01, `drawn opaque by default, got ${result.initial}`);
+        assert.ok(Math.abs(result.faded - 0.4) < 0.01, `setOpacity(0.4) must draw at 0.4, got ${result.faded}`);
+        assert.ok(Math.abs(result.restored - 1) < 0.01, `setOpacity(1) must restore, got ${result.restored}`);
+        assert.ok(result.returned, 'setOpacity returns the layer');
+    }));
 
     // Stacked against a stock VideoOverlay covering the same ground: which one is
     // on top at the quad's centre is what bringToFront/bringToBack/setZIndex are
@@ -622,118 +540,106 @@ for (const build of BUILDS) describe(`layer api (Leaflet ${build.name})`, () => 
     // creates the <img>, VideoOverlay's own _initImage never does, so until
     // setZIndex is called any video - stock or this plugin's - sits under every
     // image overlay whatever bringToFront does.
-    test('bringToFront, bringToBack and setZIndex restack the visible overlay', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const result = await page.evaluate(() => {
-                const map = window.__map, layer = window.__layer, video = layer.getElement();
-                const other = new L.VideoOverlay(window.__videoUrl, window.__bounds, { autoplay: false }).addTo(map);
-                const image = other.getElement();
+    test('bringToFront, bringToBack and setZIndex restack the visible overlay', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const result = await page.evaluate(() => {
+            const map = window.__map, layer = window.__layer, video = layer.getElement();
+            const other = new L.VideoOverlay(window.__videoUrl, window.__bounds, { autoplay: false }).addTo(map);
+            const image = other.getElement();
 
-                const box = map.getContainer().getBoundingClientRect();
-                const quad = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
-                    .map((k) => map.latLngToContainerPoint(window.__corners[k]));
-                const x = box.left + quad.reduce((s, p) => s + p.x, 0) / 4;
-                const y = box.top + quad.reduce((s, p) => s + p.y, 0) / 4;
+            const box = map.getContainer().getBoundingClientRect();
+            const quad = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
+                .map((k) => map.latLngToContainerPoint(window.__corners[k]));
+            const x = box.left + quad.reduce((s, p) => s + p.x, 0) / 4;
+            const y = box.top + quad.reduce((s, p) => s + p.y, 0) / 4;
 
-                // Non-interactive overlays are transparent to elementFromPoint; lift
-                // that for the probe only.
-                const probed = [video, image];
-                const saved = probed.map((el) => el.style.pointerEvents);
-                probed.forEach((el) => { el.style.pointerEvents = 'auto'; });
-                const top = () => {
-                    const hit = document.elementFromPoint(x, y);
-                    if (hit && (hit === video || video.contains(hit))) return 'plugin';
-                    if (hit && (hit === image || image.contains(hit))) return 'other';
-                    return hit ? hit.tagName.toLowerCase() + '.' + hit.className : 'nothing';
-                };
+            // Non-interactive overlays are transparent to elementFromPoint; lift
+            // that for the probe only.
+            const probed = [video, image];
+            const saved = probed.map((el) => el.style.pointerEvents);
+            probed.forEach((el) => { el.style.pointerEvents = 'auto'; });
+            const top = () => {
+                const hit = document.elementFromPoint(x, y);
+                if (hit && (hit === video || video.contains(hit))) return 'plugin';
+                if (hit && (hit === image || image.contains(hit))) return 'other';
+                return hit ? hit.tagName.toLowerCase() + '.' + hit.className : 'nothing';
+            };
 
-                const steps = [['other added last', top()]];
-                const errors = [];
-                const step = (name, fn) => {
-                    try {
-                        if (fn() !== (name.startsWith('other') ? other : layer)) errors.push(`${name} must return its layer`);
-                    } catch (e) { errors.push(`${name}: ${e.message}`); }
-                    steps.push([name, top()]);
-                };
-                step('plugin.bringToFront()', () => layer.bringToFront());
-                step('plugin.bringToBack()', () => layer.bringToBack());
-                step('plugin.bringToFront()', () => layer.bringToFront());
-                step('plugin.setZIndex(5)', () => layer.setZIndex(5));
-                step('other.setZIndex(10)', () => other.setZIndex(10));
-                step('plugin.setZIndex(20)', () => layer.setZIndex(20));
+            const steps = [['other added last', top()]];
+            const errors = [];
+            const step = (name, fn) => {
+                try {
+                    if (fn() !== (name.startsWith('other') ? other : layer)) errors.push(`${name} must return its layer`);
+                } catch (e) { errors.push(`${name}: ${e.message}`); }
+                steps.push([name, top()]);
+            };
+            step('plugin.bringToFront()', () => layer.bringToFront());
+            step('plugin.bringToBack()', () => layer.bringToBack());
+            step('plugin.bringToFront()', () => layer.bringToFront());
+            step('plugin.setZIndex(5)', () => layer.setZIndex(5));
+            step('other.setZIndex(10)', () => other.setZIndex(10));
+            step('plugin.setZIndex(20)', () => layer.setZIndex(20));
 
-                probed.forEach((el, i) => { el.style.pointerEvents = saved[i]; });
-                return { steps, errors };
-            });
+            probed.forEach((el, i) => { el.style.pointerEvents = saved[i]; });
+            return { steps, errors };
+        });
 
-            assert.deepEqual(result.errors, []);
-            assert.deepEqual(result.steps, [
-                ['other added last', 'other'],
-                ['plugin.bringToFront()', 'plugin'],
-                ['plugin.bringToBack()', 'other'],
-                ['plugin.bringToFront()', 'plugin'],
-                ['plugin.setZIndex(5)', 'plugin'],
-                ['other.setZIndex(10)', 'other'],
-                ['plugin.setZIndex(20)', 'plugin'],
-            ], 'which overlay is on top at the centre of the quad after each call');
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+        assert.deepEqual(result.errors, []);
+        assert.deepEqual(result.steps, [
+            ['other added last', 'other'],
+            ['plugin.bringToFront()', 'plugin'],
+            ['plugin.bringToBack()', 'other'],
+            ['plugin.bringToFront()', 'plugin'],
+            ['plugin.setZIndex(5)', 'plugin'],
+            ['other.setZIndex(10)', 'other'],
+            ['plugin.setZIndex(20)', 'plugin'],
+        ], 'which overlay is on top at the centre of the quad after each call');
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
-    test('an interactive overlay receives clicks on the video', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none', { video: false });
-        try {
-            const centre = await page.evaluate(() => {
-                const map = window.__map;
-                const layer = window.__layer = new L.DistortableVideoOverlay(window.__videoUrl, window.__corners, {
-                    interactive: true, muted: true, autoplay: true, loop: true,
-                }).addTo(map);
-                window.__clicks = [];
-                layer.on('click', (e) => window.__clicks.push(e.target === layer));
+    test('an interactive overlay receives clicks on the video', (t) => browser.withPage(t, build, 'layer=none', { video: false }, async (page) => {
+        const centre = await page.evaluate(() => {
+            const map = window.__map;
+            const layer = window.__layer = new L.DistortableVideoOverlay(window.__videoUrl, window.__corners, {
+                interactive: true, muted: true, autoplay: true, loop: true,
+            }).addTo(map);
+            window.__clicks = [];
+            layer.on('click', (e) => window.__clicks.push(e.target === layer));
 
-                const box = map.getContainer().getBoundingClientRect();
-                const quad = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
-                    .map((k) => map.latLngToContainerPoint(window.__corners[k]));
-                return {
-                    x: box.left + quad.reduce((s, p) => s + p.x, 0) / 4,
-                    y: box.top + quad.reduce((s, p) => s + p.y, 0) / 4,
-                };
-            });
+            const box = map.getContainer().getBoundingClientRect();
+            const quad = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft']
+                .map((k) => map.latLngToContainerPoint(window.__corners[k]));
+            return {
+                x: box.left + quad.reduce((s, p) => s + p.x, 0) / 4,
+                y: box.top + quad.reduce((s, p) => s + p.y, 0) / 4,
+            };
+        });
 
-            const hit = await page.evaluate(({ x, y }) => {
-                const el = document.elementFromPoint(x, y), video = window.__layer.getElement();
-                return el === video || video.contains(el) ? 'video' : el && el.tagName.toLowerCase() + '.' + el.className;
-            }, centre);
-            assert.equal(hit, 'video', 'an interactive overlay must be the pointer target inside its quad');
+        const hit = await page.evaluate(({ x, y }) => {
+            const el = document.elementFromPoint(x, y), video = window.__layer.getElement();
+            return el === video || video.contains(el) ? 'video' : el && el.tagName.toLowerCase() + '.' + el.className;
+        }, centre);
+        assert.equal(hit, 'video', 'an interactive overlay must be the pointer target inside its quad');
 
-            await page.mouse.click(centre.x, centre.y);
-            await page.waitForFunction(() => window.__clicks.length > 0, null, { timeout: 3000 }).catch(() => { });
-            assert.deepEqual(await page.evaluate(() => window.__clicks), [true], 'one click event, from the layer');
-        } finally { await context.close(); }
-    });
+        await page.mouse.click(centre.x, centre.y);
+        await page.waitForFunction(() => window.__clicks.length > 0, null, { timeout: 3000 }).catch(() => { });
+        assert.deepEqual(await page.evaluate(() => window.__clicks), [true], 'one click event, from the layer');
+    }));
 
-    test('a popup opens on the overlay', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'shape=corners');
-        try {
-            const result = await page.evaluate(() => {
-                const layer = window.__layer;
-                layer.bindPopup('<span id="popup-probe">hello</span>').openPopup();
-                const at = layer.getPopup().getLatLng(), centre = layer.getBounds().getCenter();
-                return {
-                    open: layer.isPopupOpen(),
-                    shown: !!document.getElementById('popup-probe'),
-                    at: [at.lat, at.lng], centre: [centre.lat, centre.lng],
-                };
-            });
+    test('a popup opens on the overlay', (t) => browser.withPage(t, build, 'shape=corners', async (page) => {
+        const result = await page.evaluate(() => {
+            const layer = window.__layer;
+            layer.bindPopup('<span id="popup-probe">hello</span>').openPopup();
+            const at = layer.getPopup().getLatLng(), centre = layer.getBounds().getCenter();
+            return {
+                open: layer.isPopupOpen(),
+                shown: !!document.getElementById('popup-probe'),
+                at: [at.lat, at.lng], centre: [centre.lat, centre.lng],
+            };
+        });
 
-            assert.ok(result.open, 'isPopupOpen()');
-            assert.ok(result.shown, 'the popup content is in the page');
-            assert.deepEqual(result.at, result.centre, 'opens at the centre of the overlay');
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+        assert.ok(result.open, 'isPopupOpen()');
+        assert.ok(result.shown, 'the popup content is in the page');
+        assert.deepEqual(result.at, result.centre, 'opens at the centre of the overlay');
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 });

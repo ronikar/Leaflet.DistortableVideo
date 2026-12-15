@@ -14,10 +14,9 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { TOLERANCE, useBrowser, cornerErrors, probeVisibility } from './helpers/browser.mjs';
+import { useBrowser, assertOnCorners, probeVisibility } from './helpers/browser.mjs';
 
 const browser = useBrowser();
-const { open } = browser;
 
 const BUILDS = ['index.mjs', 'index.min.mjs'].map((file) => ({
     name: `2.0.0-beta.6 ES module, dist/${file}`,
@@ -26,101 +25,79 @@ const BUILDS = ['index.mjs', 'index.min.mjs'].map((file) => ({
     version: '2.0.0-beta.6',
 }));
 
-async function assertOnCorners(page) {
-    for (const [i, error] of (await cornerErrors(page)).entries()) {
-        assert.ok(error <= TOLERANCE, `corner ${i} is ${error.toFixed(1)}px out (max ${TOLERANCE})`);
-    }
-}
-
 for (const build of BUILDS) describe(`importmap (Leaflet ${build.name})`, () => {
-    test('one Leaflet: the plugin extends the Leaflet the page imported', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none', { video: false });
-        try {
-            const result = await page.evaluate(() => {
-                const L = window.__L, plugin = window.__plugin;
-                const layer = plugin.distortableVideoOverlay(window.__videoUrl, window.__corners);
-                return {
-                    globalL: typeof window.L,
-                    parent: Object.getPrototypeOf(plugin.DistortableVideoOverlay.prototype) === L.VideoOverlay.prototype,
-                    instanceOf: [L.VideoOverlay, L.ImageOverlay, L.Layer].map((Cls) => layer instanceof Cls),
-                    exports: Object.keys(plugin),
-                    defaultIsFactory: plugin.default === plugin.distortableVideoOverlay,
-                    defaultCarries: [
-                        plugin.default.distortableVideoOverlay === plugin.distortableVideoOverlay,
-                        plugin.default.DistortableVideoOverlay === plugin.DistortableVideoOverlay,
-                        plugin.default.default === plugin.distortableVideoOverlay,
-                    ],
-                    // An ES module namespace takes no new properties, so nothing
-                    // can be registered on it, and nothing is attempted.
-                    onNamespace: 'distortableVideoOverlay' in L,
-                };
-            });
-            assert.deepEqual(result, {
-                globalL: 'undefined', parent: true, instanceOf: [true, true, true],
-                exports: ['DistortableVideoOverlay', 'default', 'distortableVideoOverlay'],
-                defaultIsFactory: true, defaultCarries: [true, true, true], onNamespace: false,
-            });
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+    test('one Leaflet: the plugin extends the Leaflet the page imported', (t) => browser.withPage(t, build, 'layer=none', { video: false }, async (page) => {
+        const result = await page.evaluate(() => {
+            const L = window.__L, plugin = window.__plugin;
+            const layer = plugin.distortableVideoOverlay(window.__videoUrl, window.__corners);
+            return {
+                globalL: typeof window.L,
+                parent: Object.getPrototypeOf(plugin.DistortableVideoOverlay.prototype) === L.VideoOverlay.prototype,
+                instanceOf: [L.VideoOverlay, L.ImageOverlay, L.Layer].map((Cls) => layer instanceof Cls),
+                exports: Object.keys(plugin),
+                defaultIsFactory: plugin.default === plugin.distortableVideoOverlay,
+                defaultCarries: [
+                    plugin.default.distortableVideoOverlay === plugin.distortableVideoOverlay,
+                    plugin.default.DistortableVideoOverlay === plugin.DistortableVideoOverlay,
+                    plugin.default.default === plugin.distortableVideoOverlay,
+                ],
+                // An ES module namespace takes no new properties, so nothing
+                // can be registered on it, and nothing is attempted.
+                onNamespace: 'distortableVideoOverlay' in L,
+            };
+        });
+        assert.deepEqual(result, {
+            globalL: 'undefined', parent: true, instanceOf: [true, true, true],
+            exports: ['DistortableVideoOverlay', 'default', 'distortableVideoOverlay'],
+            defaultIsFactory: true, defaultCarries: [true, true, true], onNamespace: false,
+        });
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
-    test('the video lands on its corners, visible and playing', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build);
-        try {
-            await assertOnCorners(page);
-            const seen = await probeVisibility(page);
-            assert.deepEqual(seen.blockers, []);
-            assert.deepEqual(seen.missed, [], 'the video must be the topmost element inside its quad');
-            assert.ok(seen.playing.advanced, `the video's time must advance: ${JSON.stringify(seen.playing)}`);
-            assert.deepEqual(await page.evaluate(() => window.__errors), []);
-        } finally { await context.close(); }
-    });
+    test('the video lands on its corners, visible and playing', (t) => browser.withPage(t, build, async (page) => {
+        await assertOnCorners(page);
+        const seen = await probeVisibility(page);
+        assert.deepEqual(seen.blockers, []);
+        assert.deepEqual(seen.missed, [], 'the video must be the topmost element inside its quad');
+        assert.ok(seen.playing.advanced, `the video's time must advance: ${JSON.stringify(seen.playing)}`);
+        assert.deepEqual(await page.evaluate(() => window.__errors), []);
+    }));
 
-    test('getBounds() is the page\'s LatLngBounds, so map.fitBounds(overlay.getBounds()) works', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build);
-        try {
-            const result = await page.evaluate(() => {
-                const bounds = window.__layer.getBounds();
-                try {
-                    window.__map.fitBounds(bounds, { animate: false });
-                    return { isPagesClass: bounds instanceof window.__L.LatLngBounds, fit: 'ok' };
-                } catch (e) {
-                    return { isPagesClass: bounds instanceof window.__L.LatLngBounds, fit: e.message };
-                }
-            });
-            assert.deepEqual(result, { isPagesClass: true, fit: 'ok' });
-            await assertOnCorners(page);
-        } finally { await context.close(); }
-    });
+    test('getBounds() is the page\'s LatLngBounds, so map.fitBounds(overlay.getBounds()) works', (t) => browser.withPage(t, build, async (page) => {
+        const result = await page.evaluate(() => {
+            const bounds = window.__layer.getBounds();
+            try {
+                window.__map.fitBounds(bounds, { animate: false });
+                return { isPagesClass: bounds instanceof window.__L.LatLngBounds, fit: 'ok' };
+            } catch (e) {
+                return { isPagesClass: bounds instanceof window.__L.LatLngBounds, fit: e.message };
+            }
+        });
+        assert.deepEqual(result, { isPagesClass: true, fit: 'ok' });
+        await assertOnCorners(page);
+    }));
 
     // A page that also loads Leaflet's global build has two copies of Leaflet.
     // The plugin extends the one it imported, leaves the other's global L alone,
     // and says so when handed a box from the other.
-    test('with a second Leaflet on the page, the plugin keeps to the one it imported', async (t) => {
-        if (browser.unavailable) return t.skip(browser.unavailable);
-        const { context, page } = await open(build, 'layer=none&global=1', { video: false });
-        try {
-            const result = await page.evaluate(() => {
-                const plugin = window.__plugin;
-                let foreignBox;
-                try {
-                    plugin.distortableVideoOverlay(window.__videoUrl, new window.L.LatLngBounds([[13, -130], [32, -100]]));
-                    foreignBox = 'did not throw';
-                } catch (e) {
-                    foreignBox = e instanceof TypeError ? e.message : `${e.constructor.name}: ${e.message}`;
-                }
-                return {
-                    twoCopies: typeof window.L === 'object' && window.L.VideoOverlay !== window.__L.VideoOverlay,
-                    registeredOnGlobal: typeof window.L.distortableVideoOverlay,
-                    foreignBox,
-                };
-            });
-            assert.equal(result.twoCopies, true, 'precondition: the global build is a second Leaflet');
-            assert.equal(result.registeredOnGlobal, 'undefined');
-            assert.match(result.foreignBox, /^DistortableVideoOverlay: the box is an L\.LatLngBounds from a different copy of Leaflet/);
-        } finally { await context.close(); }
-    });
+    test('with a second Leaflet on the page, the plugin keeps to the one it imported', (t) => browser.withPage(t, build, 'layer=none&global=1', { video: false }, async (page) => {
+        const result = await page.evaluate(() => {
+            const plugin = window.__plugin;
+            let foreignBox;
+            try {
+                plugin.distortableVideoOverlay(window.__videoUrl, new window.L.LatLngBounds([[13, -130], [32, -100]]));
+                foreignBox = 'did not throw';
+            } catch (e) {
+                foreignBox = e instanceof TypeError ? e.message : `${e.constructor.name}: ${e.message}`;
+            }
+            return {
+                twoCopies: typeof window.L === 'object' && window.L.VideoOverlay !== window.__L.VideoOverlay,
+                registeredOnGlobal: typeof window.L.distortableVideoOverlay,
+                foreignBox,
+            };
+        });
+        assert.equal(result.twoCopies, true, 'precondition: the global build is a second Leaflet');
+        assert.equal(result.registeredOnGlobal, 'undefined');
+        assert.match(result.foreignBox, /^DistortableVideoOverlay: the box is an L\.LatLngBounds from a different copy of Leaflet/);
+    }));
 });

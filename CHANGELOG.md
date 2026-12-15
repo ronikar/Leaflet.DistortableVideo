@@ -8,6 +8,12 @@ Changes are recorded as they land, under a `## <next version> — Unreleased`
 heading. `npm version` puts the release date in its place, and stops a release
 that has no such heading.
 
+## 1.3.1 — Unreleased
+
+### Changed
+- Internal simplification of the source, comments and tests. No behavior
+  change.
+
 ## 1.3.0 — 2026-12-14
 
 ### Added
