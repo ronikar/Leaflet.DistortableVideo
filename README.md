@@ -216,8 +216,15 @@ plugin. Edge cases (Node 16/18 with Leaflet 2, esbuild custom conditions) are in
 The corners can be given in three forms:
 
 ```js
-// Named corners: { topLeft, topRight, bottomRight, bottomLeft }, as in the quick start.
-L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', corners, { muted: true }).addTo(map);
+var map = new L.Map('map').setView([22, -115], 4);
+
+// Named corners.
+L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', {
+  topLeft: new L.LatLng(24.169729, -133.16373),
+  topRight: new L.LatLng(37.034354, -107.182968),
+  bottomRight: new L.LatLng(21.477765, -96.83627),
+  bottomLeft: new L.LatLng(6.98185, -122.817032)
+}, { muted: true }).addTo(map);
 
 // An array of four points, clockwise from the top-left:
 // [topLeft, topRight, bottomRight, bottomLeft].
@@ -273,6 +280,8 @@ Everything else comes from `L.VideoOverlay` unchanged, for example `getElement()
 `setOpacity()`, `setZIndex()`, `bringToFront()`, `bringToBack()`, popups and the `load` event.
 
 ```js
+var map = new L.Map('map').setView([22, -115], 4);
+
 var overlay = L.distortableVideoOverlay('examples/media/pacific.mp4', [[13, -130], [32, -100]], {
   muted: true
 }).addTo(map);
@@ -301,7 +310,12 @@ in place of `leaflet.js`:
 ```js
 var map = new L.Map('map', { rotate: true }).setView([22, -115], 4);
 
-L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', corners, { muted: true, opacity: 0.8 }).addTo(map);
+L.distortableVideoOverlay('examples/media/pacific-rotated.mp4', [
+  [24.169729, -133.16373],
+  [37.034354, -107.182968],
+  [21.477765, -96.83627],
+  [6.98185, -122.817032]
+], { muted: true, opacity: 0.8 }).addTo(map);
 
 map.setBearing(45);
 ```
