@@ -12,6 +12,13 @@ refuses to release without one.
 - Internal simplification of the source, comments and tests. No behavior
   change.
 
+### Fixed
+- Undo three 1.3.0 changes that broke apps built on 1.2:
+  - esbuild with `platform: 'node'` and custom `conditions` builds again.
+  - The default import has 1.2's properties again and stays callable.
+  - `leaflet-distortable-video/dist/` resolves again, except in webpack 5 and
+    Vite 8. Prefer `dist` without the slash.
+
 ## 1.3.0 — 2026-12-14
 
 ### Added

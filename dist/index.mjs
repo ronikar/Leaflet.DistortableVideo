@@ -542,9 +542,14 @@ function distortableVideoOverlay(url, corners, options) {
 // factory, so code written then may read .distortableVideoOverlay,
 // .DistortableVideoOverlay or .default off the default import. The ES module
 // build's default is this function itself, and these keep that code working.
-distortableVideoOverlay.distortableVideoOverlay = distortableVideoOverlay;
+// They are set in the order the UMD's module.exports has them, and __esModule
+// as it has it, not enumerable, so that Object.keys() and an interop check for
+// __esModule see what they saw on 1.2. Only typeof differs: 'function', not
+// 'object', because where 1.2's default import was the factory, it still is.
 distortableVideoOverlay.DistortableVideoOverlay = DistortableVideoOverlay;
 distortableVideoOverlay.default = distortableVideoOverlay;
+distortableVideoOverlay.distortableVideoOverlay = distortableVideoOverlay;
+Object.defineProperty(distortableVideoOverlay, '__esModule', { value: true });
 
 registerOn(L);
 

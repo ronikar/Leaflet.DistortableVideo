@@ -200,6 +200,22 @@ async function importWithLeaflet(files, stub, format, requireError) {
     return { module, requireLeaflet: () => createRequire(join(dir, 'x.js'))('leaflet') };
 }
 
+/**
+ * Up to 1.2 an ES module's default import was, in some bundlers, the UMD's
+ * module.exports, and in others the factory. 1.3.0 made it the factory
+ * everywhere, carrying the module object's properties, but in another order
+ * and without __esModule. The factory now has the module object's keys in its
+ * order, and its non-enumerable __esModule, so that only typeof tells them
+ * apart.
+ */
+function assertLikeModuleObject(value) {
+    assert.equal(typeof value, 'function', 'still callable, as where 1.2 gave the factory');
+    assert.deepEqual(Object.keys(value), ['DistortableVideoOverlay', 'default', 'distortableVideoOverlay'],
+        "the keys of 1.2's module.exports, in its order");
+    assert.deepEqual(Object.getOwnPropertyDescriptor(value, '__esModule'),
+        { value: true, writable: false, enumerable: false, configurable: false });
+}
+
 /** Run `fn` with a browser-like global window.L, as Leaflet 1 sets it. */
 async function withWindowL(L, fn) {
     globalThis.window = { L };
@@ -221,6 +237,7 @@ for (const file of ['index.mjs', 'index.min.mjs']) for (const [shape, makeL, for
         assert.equal(m.default.distortableVideoOverlay, m.distortableVideoOverlay);
         assert.equal(m.default.DistortableVideoOverlay, m.DistortableVideoOverlay);
         assert.equal(m.default.default, m.distortableVideoOverlay);
+        assertLikeModuleObject(m.default);
     });
 
     test(`${file} (${shape}): binds resize so a hidden container can recover`, async () => {
@@ -274,6 +291,8 @@ for (const entry of ['index.webpack.mjs', 'index.node.mjs']) for (const [shape, 
         assert.equal(m.distortableVideoOverlay, umd.distortableVideoOverlay, 'the class a require() gets: one plugin');
         assert.equal(m.DistortableVideoOverlay, umd.DistortableVideoOverlay);
         assert.equal(m.default.DistortableVideoOverlay, m.DistortableVideoOverlay, 'what 1.2 code reads off the default');
+        assertLikeModuleObject(m.default);
+        assert.deepEqual(Object.keys(m.default), Object.keys(umd), "the keys of the UMD's module.exports");
         assert.ok(m.DistortableVideoOverlay.prototype instanceof L.VideoOverlay);
         assert.equal(requireLeaflet().distortableVideoOverlay, m.distortableVideoOverlay, 'registered as the UMD registers');
     });
@@ -324,6 +343,12 @@ test('"exports" gives Node\'s require the UMD and its import the entry over it',
     assert.equal(fileURLToPath(import.meta.resolve('leaflet-distortable-video')), join(root, 'dist', 'index.node.mjs'));
 });
 
+// Node's import never read a directory, so 1.2 threw ERR_UNSUPPORTED_DIR_IMPORT
+// here; "./*/" gives it the file require() gets.
+test('a trailing slash resolves for Node\'s import as for its require()', () => {
+    assert.equal(fileURLToPath(import.meta.resolve('leaflet-distortable-video/dist/')), join(root, 'dist', 'index.js'));
+});
+
 // webpack 4 and Parcel 2 take "module" and ignore "exports". webpack 4 reads an
 // .mjs file strictly, so the ES module build's named imports from Leaflet 1,
 // which is CommonJS, failed every build there that 1.2 passed. The entry over
@@ -337,10 +362,11 @@ test('"module" names an entry that imports nothing by name', () => {
 // "exports" closes off every path it does not list. Every path a require()
 // could reach before it existed must still reach the same file: each file the
 // package ships, by its full name, and each path require() completes to one -
-// a .js or .json file without its extension, a directory with an index.js. The
-// list is read from the files that ship rather than written out, so a new file
-// is covered. Not covered, and no longer resolved: a trailing slash, such as
-// 'leaflet-distortable-video/dist/', which require() read as the directory.
+// a .js or .json file without its extension, a directory with an index.js,
+// with or without a trailing slash. The list is read from the files that ship
+// rather than written out, so a new file is covered. 1.3.0 lost the trailing
+// slash, 'leaflet-distortable-video/dist/': Node 17 and later read no "exports"
+// key that ends in a slash, so the pattern "./*/" maps it.
 test('each shipped file, by its name or a path require() completes, resolves as it did without "exports"', () => {
     const self = createRequire(join(root, 'x.js'));
     // npm ships LICENSE and package.json whatever "files" says.
@@ -355,7 +381,10 @@ test('each shipped file, by its name or a path require() completes, resolves as 
     for (const file of shipped) {
         paths.add(file);
         paths.add(file.replace(/\.(js|json)$/, ''));
-        if (/\/index\.js$/.test(file)) paths.add(file.replace(/\/index\.js$/, ''));
+        if (/\/index\.js$/.test(file)) {
+            paths.add(file.replace(/\/index\.js$/, ''));
+            paths.add(file.replace(/index\.js$/, ''));
+        }
     }
     const checked = [];
     for (const path of paths) {
@@ -366,7 +395,7 @@ test('each shipped file, by its name or a path require() completes, resolves as 
     }
     // Among them those that "exports" without "./*" and "./package" closes off,
     // and one of each other kind.
-    for (const path of ['README.md', 'LICENSE', 'package', 'dist', 'dist/index.min', 'src/utility/css', 'dist/index.js.map']) {
+    for (const path of ['README.md', 'LICENSE', 'package', 'dist', 'dist/', 'dist/index.min', 'src/utility/css', 'dist/index.js.map']) {
         assert.ok(checked.includes(path), `${path} was checked`);
     }
 });
