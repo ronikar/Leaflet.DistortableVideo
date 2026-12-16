@@ -6,8 +6,6 @@ export function setTransform(element, value) {
     element.style.transform = value;
 }
 
-// transform-origin is constant for the lifetime of the layer, so it is set once
-// rather than rewritten on every projection.
 export function setTransformOrigin(element, value) {
     element.style.webkitTransformOrigin = value;
     element.style.transformOrigin = value;

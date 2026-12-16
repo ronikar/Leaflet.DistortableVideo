@@ -1,7 +1,7 @@
 {
   "name": "leaflet-distortable-video",
-  "version": "1.3.0",
-  "description": "Leaflet plugin that places a video on the map by any four corners, warped in perspective to fit: rotated, skewed or drone footage. Leaflet 1 and 2.",
+  "version": "1.3.1",
+  "description": "Leaflet plugin that places a video on the map by four corners, warped in perspective — for rotated, skewed or drone footage. Works with Leaflet 1 and 2.",
   "main": "dist/index.js",
   "module": "dist/index.webpack.mjs",
   "types": "src/index.d.ts",
@@ -14,7 +14,8 @@
       "module": "./dist/index.mjs",
       "import": {
         "types": "./src/index.d.mts",
-        "node": "./dist/index.node.mjs",
+        "node-addons": "./dist/index.node.mjs",
+        "node": "./dist/index.webpack.mjs",
         "default": "./dist/index.mjs"
       },
       "require": {
@@ -35,6 +36,7 @@
     "./src/utility/projections": "./src/utility/projections.js",
     "./package": "./package.json",
     "./package.json": "./package.json",
+    "./*/": "./*/index.js",
     "./*": "./*"
   },
   "files": [
@@ -47,7 +49,7 @@
     "prepack": "npm run build",
     "version": "node tools/stamp-changelog.mjs && git add CHANGELOG.md",
     "typecheck": "tsc -p test/types/tsconfig.json",
-    "test": "npm run typecheck && node --test test/exports.test.mjs test/changelog.test.mjs test/render.test.mjs test/class.test.mjs test/corners.test.mjs test/esm.test.mjs",
+    "test": "npm run typecheck && node --test test/exports.test.mjs test/changelog.test.mjs test/render.test.mjs test/class.test.mjs test/corners.test.mjs test/esm.test.mjs test/bundlers.test.mjs",
     "watch": "rollup -c --watch",
     "demo:video": "node tools/make-demo-video.mjs"
   },
@@ -79,6 +81,7 @@
   "devDependencies": {
     "@rollup/plugin-terser": "^1.1.0",
     "@types/leaflet": "^1.9.23",
+    "esbuild": "^0.28.2",
     "leaflet-2-beta": "npm:leaflet@2.0.0-beta.6",
     "playwright": "^1.66.0",
     "rollup": "^4.70.2",

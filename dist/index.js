@@ -8,8 +8,8 @@
     // as the 4x4 matrix projectiveMatrixToCssValue() serialises into matrix3d().
     //
     // PRECONDITION: `origin` is the axis-aligned rectangle (0,0)-(w,0)-(w,h)-(0,h).
-    // Both call sites satisfy this, because they build `origin` with
-    // getElementCorners(), which anchors the rectangle at {x: 0, y: 0}.
+    // The plugin's one caller satisfies this: it builds `origin` with
+    // calculateRectangleCorners({x: 0, y: 0}, height, width) from map.getSize().
     //
     // That precondition is what makes the closed form below possible. A general
     // rectangle-to-quadrilateral homography is the classic unit-square-to-quad
@@ -118,16 +118,8 @@
     }
 
     function areSomeCornersEqual(corners) {
-        const { topLeft, topRight, bottomRight, bottomLeft } = corners;
-
-        if (areCornersEqual(topLeft, topRight)) return true;
-
-        const arr = [topLeft, topRight];
-        if (arr.some(corner => areCornersEqual(corner, bottomRight))) return true;
-
-        arr.push(bottomRight);
-
-        return arr.some(corner => areCornersEqual(corner, bottomLeft));
+        const points = CORNER_NAMES.map((name) => corners[name]);
+        return points.some((p, i) => points.slice(i + 1).some((q) => areCornersEqual(p, q)));
     }
 
     function areCornersEqual(corner, otherCorner) {
@@ -152,8 +144,6 @@
         element.style.transform = value;
     }
 
-    // transform-origin is constant for the lifetime of the layer, so it is set once
-    // rather than rewritten on every projection.
     function setTransformOrigin(element, value) {
         element.style.webkitTransformOrigin = value;
         element.style.transformOrigin = value;
@@ -179,24 +169,15 @@
         return `translate3d(${tx}px, ${ty}px, ${tz}px)`;
     }
 
-    // A namespace import, because Leaflet 2's ES module has no default export. The
-    // UMD build hands this the object require('leaflet') returns, or the global L,
-    // as it is (rollup's interop 'esModule'), which is what the default import it
-    // had before gave it.
+    // Namespace import: Leaflet 2's ESM has no default export.
 
-    // What this Leaflet has under `name`, which may be nothing. It is read through a
-    // parameter rather than as L.latLng or L.default because a bundler checks a
-    // namespace member against the module's exports, and Leaflet 2 has neither:
-    // webpack fails the build on that, and Vite warns.
+    // Read optional members via a parameter: bundlers reject L.x when the ESM lacks x.
     function optional(leaflet, name) {
         return leaflet[name];
     }
 
-    // Leaflet 1's LatLng constructor takes only (lat, lng), so new L.LatLng([lat,
-    // lng]) throws there, and only its L.latLng() factory accepts every form.
-    // Leaflet 2 removed the factory and its constructor accepts them all instead.
-    // Both hand back an L.LatLng unchanged, so a LatLng corner keeps its identity.
-    // This asks for the factory rather than checking a version.
+    // Leaflet 1 needs L.latLng() for [lat,lng]/{lat,lng}; Leaflet 2 has only the
+    // constructor. Feature-detect. Both return an L.LatLng unchanged.
     const latLngFactory = optional(L, 'latLng');
     const toLatLng = typeof latLngFactory === 'function'
         ? (value) => latLngFactory(value)
@@ -205,10 +186,7 @@
     const ACCEPTED = 'corners ({topLeft, topRight, bottomRight, bottomLeft}, or an array of four points '
         + 'clockwise from the top left) or a box (an L.LatLngBounds, or [[south, west], [north, east]])';
 
-    // Input the plugin cannot place used to fail deep inside Leaflet, with errors
-    // that named its internals rather than the argument: "Cannot destructure
-    // property 'topLeft' of 'value' as it is null", "r is not iterable", "Maximum
-    // call stack size exceeded". These name what was wrong with it instead.
+    // Reject unplaceable input with an error that names the argument.
     function invalid(message) {
         return new TypeError(`DistortableVideoOverlay: ${message}`);
     }
@@ -228,11 +206,8 @@
         return text.length > 80 ? text.slice(0, 77) + '...' : text;
     }
 
-    // Leaflet 1's L.latLng() returns null for input it cannot read, and its
-    // constructor, like Leaflet 2's, throws for a NaN coordinate. Neither says which
-    // corner it was, and a null corner only failed later, on the map. Leaflet
-    // 2.0.0-alpha.1 and beta.1 build a LatLng from [NaN, lng] without a word, which
-    // then threw from the LatLngBounds around the corners.
+    // Validate each corner here so the error names the corner (Leaflet returns null
+    // or throws, or on early 2.0 betas silently accepts NaN).
     function toCorner(name, value) {
         let latLng = null;
         let reason = '';
@@ -248,11 +223,8 @@
         return latLng;
     }
 
-    // Leaflet 2 removed the lowercase factories, so L.latLngBounds() is gone. Its
-    // LatLngBounds constructor accepts everything the factory did except an
-    // existing LatLngBounds - and Leaflet 1's constructor rejects that too - so this
-    // keeps the factory's identity shortcut explicitly. It branches on the input
-    // rather than on which Leaflet is loaded, and works on both majors.
+    // Leaflet 2 has no L.latLngBounds(), and neither major's constructor accepts an
+    // existing LatLngBounds, so pass those through here.
     function toLatLngBounds(value) {
         if (value === null || typeof value !== 'object') throw invalid(`expected ${ACCEPTED}, got ${describe(value)}`);
 
@@ -286,12 +258,8 @@
         concave: 'it is not convex'
     };
 
-    // An array of four points is read as corners, and a shorter one as a box. An
-    // array of four entries or more with a hole among the first four was read as
-    // the box around the points it has, without a word, and it still is, because
-    // it drew that way before. But the README promises that four points are
-    // corners, and a hole there is far likelier a lookup that came back empty than
-    // a box.
+    // 4+ entries = corners; fewer = a box. A hole in the first four is still read
+    // as a box (back-compat) but warns, since it is usually a failed lookup.
     function holeWarning(value) {
         const holes = Array.isArray(value) && value.length >= 4
             ? [0, 1, 2, 3].filter((i) => !value[i])
@@ -371,20 +339,14 @@
             const origin = this._originRect();
             if (!origin) return;
 
-            const size = this._map.getSize();
-            this._image.style.width = size.x + 'px';
-            this._image.style.height = size.y + 'px';
+            this._image.style.width = origin.bottomRight.x + 'px';
+            this._image.style.height = origin.bottomRight.y + 'px';
 
-            // Layer points as they are, not rounded to whole pixels as Leaflet 1's
-            // latLngToLayerPoint() rounds them (Leaflet 2's does not). A zoom
-            // scales the drawing, so a rounded corner ended the zoom up to 0.7px
-            // times the zoom scale from where the redraw after it put the corner,
-            // and the video jumped: an axis-aligned box zoomed in 3 levels came
-            // off its corners by 5.6px and jumped by as much at zoomend. These are
-            // the points the zoom scales to exactly.
+            // Unrounded layer points (Leaflet 1's latLngToLayerPoint() rounds; Leaflet 2's does not).
+            // A zoom scales the drawing, so a rounding error grows with it and the video jumps at zoomend.
             const pixelOrigin = this._map.getPixelOrigin();
-            const target = _getTargetCorners(this._corners,
-                (point) => this._map.project(point).subtract(pixelOrigin));
+            const target = {};
+            for (const name of CORNER_NAMES) target[name] = this._map.project(this._corners[name]).subtract(pixelOrigin);
 
             this._projection = this._projectVideoOnMap(origin, target);
             // The point topLeft is drawn on, which _animateZoom() scales about.
@@ -407,14 +369,9 @@
             setTransform(this._image, _zoomTransform({ x: 0, y: 0 }, 1, this._projection));
         },
 
-        // A zoom moves every layer point the same way: it scales by s and shifts,
-        // new = s * old + offset, as it does for Leaflet's own tiles and markers.
-        // So the projection itself stays as it is and only gains a scale and a
-        // translate in front, which the zoom transition interpolates one function
-        // at a time, in step with the map. Writing a new matrix3d here instead made
-        // the browser interpolate between two perspective matrices, a path that
-        // leaves the map's: a near-rectangle drifted ~10px off its corners
-        // mid-zoom, and a trapezoid hundreds of pixels, briefly a sliver.
+        // A zoom maps every layer point to s*p + offset, so keep the projection and only
+        // change the leading translate/scale. The transition then interpolates in step
+        // with the map (see the note on _zoomTransform).
         _animateZoom: function (e) {
             // Nothing drawn yet, or the container is hidden: _reset() kept the last
             // good transform, and there is nothing to scale.
@@ -431,21 +388,9 @@
         // The transform that puts the video on `target`, the corners in layer
         // pixels, as a CSS transform list.
         _projectVideoOnMap: function (origin, target) {
-            // areSomeCornersEqual only catches coincident corners. A quad can also
-            // collapse with all four distinct - three of them collinear - which the
-            // projective solver reports by returning null.
-            const projective = areSomeCornersEqual(target)
-                ? null
-                : this._projectWithProjectiveMatrix(origin, target);
-
-            return projective || this._projectAsRectangle(origin, target);
-        },
-
-        _projectWithProjectiveMatrix: function (origin, target) {
-            const matrix3d = findProjectiveMatrix(origin, target);
-            if (!matrix3d) return null;
-
-            return projectiveMatrixToCssValue(matrix3d);
+            // Fall back to a box when corners coincide (areSomeCornersEqual) or three are collinear (findProjectiveMatrix returns null).
+            const matrix = !areSomeCornersEqual(target) && findProjectiveMatrix(origin, target);
+            return matrix ? projectiveMatrixToCssValue(matrix) : this._projectAsRectangle(origin, target);
         },
 
         // The quad has collapsed - corners coincide, or three of them are collinear -
@@ -472,11 +417,8 @@
         // map.fitBounds(layer.getBounds()) - all of which threw while this held a
         // plain corners object.
         //
-        // Each corner is stored as an L.LatLng, in a new object. Corners given as
-        // [lat, lng] or {lat, lng} came back from getCorners() as they were, so
-        // .lat was undefined and .distanceTo() threw, though the types promise
-        // LatLngs. Storing the caller's own object also let a later change to it
-        // move _corners without moving _bounds or redrawing.
+        // Store copies as L.LatLng so getCorners() returns LatLngs and later changes
+        // to the caller's objects cannot desync _corners and _bounds.
         _setCorners: function (value) {
             // Everything that can throw comes before anything is stored, so corners
             // that are rejected leave the layer where it was.
@@ -497,11 +439,14 @@
         _getCorners: function (value) {
             if (value === null || typeof value !== 'object') throw invalid(`expected ${ACCEPTED}, got ${describe(value)}`);
             if (isCorners(value)) return value;
-            if (this._isPointArray(value)) return this._pointArrayToCorners(value);
+            if (Array.isArray(value)) {
+                const [topLeft, topRight, bottomRight, bottomLeft] = value;
+                const corners = { topLeft, topRight, bottomRight, bottomLeft };
+                if (isCorners(corners)) return corners;
+            }
 
-            // Some of the four but not all, as from a typo or a lookup that came
-            // back undefined. Read as a box, that threw "Cannot read properties of
-            // undefined (reading 'lat')" on Leaflet 1 and "r is not iterable" on 2.
+            // Some corner keys but not all (typo or failed lookup): name the missing
+            // ones instead of misreading it as a box.
             const missing = CORNER_NAMES.filter((name) => !value[name]);
             if (missing.length < CORNER_NAMES.length) {
                 throw invalid(`the corners have no ${missing.join(' or ')}. `
@@ -519,18 +464,6 @@
                 bottomLeft: bounds.getSouthWest(),
                 bottomRight: bounds.getSouthEast()
             };
-        },
-
-        _pointArrayToCorners: function (points) {
-            const [topLeft, topRight, bottomRight, bottomLeft] = points;
-            return { topLeft, topRight, bottomRight, bottomLeft };
-        },
-
-        _isPointArray: function (value) {
-            if (!Array.isArray(value)) return false;
-
-            const [topLeft, topRight, bottomRight, bottomLeft] = value;
-            return !!topLeft && !!topRight && !!bottomRight && !!bottomLeft;
         }
     };
 
@@ -576,25 +509,15 @@
 
         DistortableVideoOverlay.include(overlayMethods);
         DistortableVideoOverlay.include({
-            // From 2.0.0-beta.6 ImageOverlay wraps the element in a div with
-            // overflow:hidden, which only its own _reset() sizes. This class
-            // replaces _reset(), so the div stays 0x0 and hides the whole video.
-            // The video is placed relative to the pane origin, as on 1.x, so the
-            // div must not clip. Betas 1 to 5 have no div and put the video in the
-            // pane directly; 1.2.0 assumed the div and threw here on them, after
-            // the video was already on the map, so the app's code after addTo()
-            // never ran.
+            // 2.0.0-beta.6+ wraps the video in an overflow:hidden div that only the base
+            // _reset() sizes; we replace _reset(), so unclip it. Betas 1-5 have no div.
             onAdd: function (map) {
                 L.VideoOverlay.prototype.onAdd.call(this, map);
                 if (this._clip) this._clip.style.overflow = 'visible';
             },
 
-            // In 2.0.0-beta.6 leaflet-zoom-animated moved from the video to that
-            // div, and only elements with this class get the zoom transition.
-            // _animateZoom() transforms the video, so without it the video snaps
-            // to the end of the zoom instead of easing with the map. Betas 1 to 5
-            // still put the class on the video, and adding it again changes
-            // nothing.
+            // beta.6+ moved leaflet-zoom-animated to that div; put it back on the video
+            // so _animateZoom() eases with the map (harmless on betas 1-5).
             _initImage: function () {
                 overlayMethods._initImage.call(this);
                 if (this._zoomAnimated) this._image.classList.add('leaflet-zoom-animated');
@@ -614,17 +537,6 @@
         return `${getTranslate3dCssValue(offset.x, offset.y)} scale(${scale}) ${projection}`;
     }
 
-    function _getTargetCorners(geographicCorners, pixelicPositionProvider) {
-        const { topLeft, topRight, bottomLeft, bottomRight } = geographicCorners;
-
-        return {
-            topLeft: pixelicPositionProvider(topLeft),
-            topRight: pixelicPositionProvider(topRight),
-            bottomLeft: pixelicPositionProvider(bottomLeft),
-            bottomRight: pixelicPositionProvider(bottomRight)
-        };
-    }
-
     function distortableVideoOverlay(url, corners, options) {
         return new DistortableVideoOverlay(url, corners, options);
     }
@@ -634,9 +546,14 @@
     // factory, so code written then may read .distortableVideoOverlay,
     // .DistortableVideoOverlay or .default off the default import. The ES module
     // build's default is this function itself, and these keep that code working.
-    distortableVideoOverlay.distortableVideoOverlay = distortableVideoOverlay;
+    // They are set in the order the UMD's module.exports has them, and __esModule
+    // as it has it, not enumerable, so that Object.keys() and an interop check for
+    // __esModule see what they saw on 1.2. Only typeof differs: 'function', not
+    // 'object', because where 1.2's default import was the factory, it still is.
     distortableVideoOverlay.DistortableVideoOverlay = DistortableVideoOverlay;
     distortableVideoOverlay.default = distortableVideoOverlay;
+    distortableVideoOverlay.distortableVideoOverlay = distortableVideoOverlay;
+    Object.defineProperty(distortableVideoOverlay, '__esModule', { value: true });
 
     registerOn(L);
 
