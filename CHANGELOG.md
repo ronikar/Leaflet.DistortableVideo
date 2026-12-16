@@ -1,12 +1,10 @@
 # Changelog
 
-All notable changes to `leaflet-distortable-video`. The project follows
-[semantic versioning](https://semver.org/). Releases before 1.0.0 are not
-recorded here; see the git history.
+Notable changes to `leaflet-distortable-video`, following [semantic versioning](https://semver.org/).
+Pre-1.0 history is in git.
 
-Changes are recorded as they land, under a `## <next version> — Unreleased`
-heading. `npm version` puts the release date in its place, and stops a release
-that has no such heading.
+Record changes under a `## <next version> — Unreleased` heading; `npm version` dates it, and
+refuses to release without one.
 
 ## 1.3.1 — Unreleased
 

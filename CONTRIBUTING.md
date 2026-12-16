@@ -1,24 +1,10 @@
 # Contributing
 
-How to build, test and run the examples from a checkout of this repository. None of this is
-needed to use the plugin, so it lives here rather than in the README, which is also the package's
-page on npm. This file is not in the npm package.
+How to build, test and run the examples from a checkout.
 
 ## Node.js 20 or newer
-Building and testing this repository needs Node.js 20 or newer; CI and publishing use Node 26.
-On older versions the tools themselves fail:
-
-* Node 16 and 18: `npm run build` fails, because `@rollup/plugin-terser` throws
-  `crypto is not defined`.
-* Node 16: `npm run typecheck` fails, because TypeScript 7's `tsc` cannot load.
-* Node 18 and older: Playwright 1.66, which drives the browser tests, exits with "Playwright
-  requires Node.js 20 or higher".
-
-This applies only to working on the repository. Apps that install the package are not affected:
-its `dist/` is plain ES2015 that a bundler reads like any other file, and bundling it with webpack
-5 or esbuild works on Node 16, 18, 20, 22 and 24. The exception is `dist/index.node.mjs`, which
-only Node's own `import` loads, and which uses top-level `await`, as Node 16 and later support. The
-package declares no `engines` field.
+Needs Node.js 20+ (CI uses 26); older versions fail in rollup's terser, `tsc` and Playwright.
+This only affects working on the repo, not apps using the package.
 
 ## Building
 ```sh
@@ -27,14 +13,9 @@ npm run build    # rollup: dist/index.js, index.min.js, index.mjs and index.min.
 npm run watch    # rebuild on every change to src/
 ```
 
-Rollup builds `src/` twice into `dist/`: a UMD bundle, `index.js`, which loads from a plain
-`<script>` tag, CommonJS or AMD, and an ES module, `index.mjs`, each with a minified copy. It also
-writes `index.webpack.mjs` and `index.node.mjs`, the small entries that `package.json` gives
-webpack's and Node's `import`, and its `"module"` field webpack 4 and Parcel 2;
-`rollup.config.mjs` explains why they load the UMD bundle. The
-README's "Module resolution" table says which consumer gets which file. `dist/` is committed, and
-CI checks that a clean `npm run build` reproduces it exactly. Rebuild and commit `dist/` together
-with the change to `src/` it comes from.
+`dist/` is committed; CI checks a clean build reproduces it — rebuild and commit `dist/` with your
+`src/` change. See `rollup.config.mjs` for the extra webpack/Node entries, and
+[docs/module-resolution.md](docs/module-resolution.md) for which consumer gets which file.
 
 ## Testing
 ```sh
@@ -67,9 +48,7 @@ BROWSER=firefox CI=1 npm test
 ```
 
 `BROWSER` takes `chromium` (the default), `firefox` or `webkit`. Any other value stops the run
-rather than falling back to Chromium, so a typo cannot pass a Chromium run off as another engine.
-xdg-open and Python's `webbrowser` read `BROWSER` as a command for opening URLs, so a shell may
-already set it: unset it for `npm test`, or name the engine.
+rather than falling back to Chromium, so a typo cannot pass a Chromium run off as another engine. Unset `BROWSER` if your shell sets it.
 
 ### The newest Leaflet 2
 A weekly workflow (`.github/workflows/leaflet-next.yml`) also runs the browser suites against the
