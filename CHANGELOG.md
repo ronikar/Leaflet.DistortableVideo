@@ -15,33 +15,11 @@ that has no such heading.
   change.
 
 ### Fixed
-- The default import, where 1.2 gave the UMD's module object, has that
-  object's keys again, in its order (`DistortableVideoOverlay`, `default`,
-  `distortableVideoOverlay`), and its non-enumerable `__esModule: true`. 1.3.0
-  listed them in another order and had no `__esModule`. It stays the factory,
-  so `typeof` is `'function'` where 1.2 gave `'object'`: 1.2 gave the factory
-  itself in other setups (esbuild and Vite without `"type": "module"`, for
-  one), and one default cannot be both.
-- esbuild bundling for `platform: 'node'` with conditions of its own, which
-  replace its default `module`, builds again, as a CommonJS bundle too, from
-  the UMD build as in 1.2. 1.3.0 gave it `dist/index.node.mjs`, whose
-  top-level await failed the build (`Top-level await is currently not
-  supported with the "cjs" output format`). Node's `import` now finds that file
-  under the `node-addons` condition, which bundlers do not set, and other tools
-  that match `node` get `dist/index.webpack.mjs`. Node versions without
-  `require()` of ES modules (before 20.19 and 22.12) keep loading Leaflet 2 by
-  `import`, except on 16.0 to 16.9, which have no `node-addons`, and under
-  `--no-addons`.
-- A trailing slash, `leaflet-distortable-video/dist/`, resolves to
-  `dist/index.js` again, as it did up to 1.2, in Node's `require()` (16 to 26)
-  and now its `import` too, in esbuild, Rollup and Vite 6. 1.3.0 refused it
-  (`MODULE_NOT_FOUND`; in esbuild "Importing the directory "./dist/" is
-  forbidden"). It still fails in webpack 5 and Vite 8, which refuse any path
-  ending in a slash once a package has `"exports"`, and for the package root,
-  `leaflet-distortable-video/`, which Node and esbuild cannot map. Node 17 and
-  later print a DEP0155 deprecation warning for any path ending in a slash,
-  even one that then fails to resolve, such as `src/`. Write `dist` without the
-  slash.
+- Undo three 1.3.0 changes that broke apps built on 1.2:
+  - esbuild with `platform: 'node'` and custom `conditions` builds again.
+  - The default import has 1.2's properties again and stays callable.
+  - `leaflet-distortable-video/dist/` resolves again, except in webpack 5 and
+    Vite 8. Prefer `dist` without the slash.
 
 ## 1.3.0 — 2026-12-14
 
