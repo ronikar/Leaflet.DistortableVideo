@@ -6,7 +6,7 @@ Pre-1.0 history is in git.
 Record changes under a `## <next version> — Unreleased` heading; `npm version` dates it, and
 refuses to release without one.
 
-## 1.3.1 — Unreleased
+## 1.3.1 — 2026-12-16
 
 ### Changed
 - Internal simplification of the source, comments and tests. No behavior
