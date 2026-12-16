@@ -200,6 +200,22 @@ async function importWithLeaflet(files, stub, format, requireError) {
     return { module, requireLeaflet: () => createRequire(join(dir, 'x.js'))('leaflet') };
 }
 
+/**
+ * Up to 1.2 an ES module's default import was, in some bundlers, the UMD's
+ * module.exports, and in others the factory. 1.3.0 made it the factory
+ * everywhere, carrying the module object's properties, but in another order
+ * and without __esModule. The factory now has the module object's keys in its
+ * order, and its non-enumerable __esModule, so that only typeof tells them
+ * apart.
+ */
+function assertLikeModuleObject(value) {
+    assert.equal(typeof value, 'function', 'still callable, as where 1.2 gave the factory');
+    assert.deepEqual(Object.keys(value), ['DistortableVideoOverlay', 'default', 'distortableVideoOverlay'],
+        "the keys of 1.2's module.exports, in its order");
+    assert.deepEqual(Object.getOwnPropertyDescriptor(value, '__esModule'),
+        { value: true, writable: false, enumerable: false, configurable: false });
+}
+
 /** Run `fn` with a browser-like global window.L, as Leaflet 1 sets it. */
 async function withWindowL(L, fn) {
     globalThis.window = { L };
@@ -221,6 +237,7 @@ for (const file of ['index.mjs', 'index.min.mjs']) for (const [shape, makeL, for
         assert.equal(m.default.distortableVideoOverlay, m.distortableVideoOverlay);
         assert.equal(m.default.DistortableVideoOverlay, m.DistortableVideoOverlay);
         assert.equal(m.default.default, m.distortableVideoOverlay);
+        assertLikeModuleObject(m.default);
     });
 
     test(`${file} (${shape}): binds resize so a hidden container can recover`, async () => {
@@ -274,6 +291,8 @@ for (const entry of ['index.webpack.mjs', 'index.node.mjs']) for (const [shape, 
         assert.equal(m.distortableVideoOverlay, umd.distortableVideoOverlay, 'the class a require() gets: one plugin');
         assert.equal(m.DistortableVideoOverlay, umd.DistortableVideoOverlay);
         assert.equal(m.default.DistortableVideoOverlay, m.DistortableVideoOverlay, 'what 1.2 code reads off the default');
+        assertLikeModuleObject(m.default);
+        assert.deepEqual(Object.keys(m.default), Object.keys(umd), "the keys of the UMD's module.exports");
         assert.ok(m.DistortableVideoOverlay.prototype instanceof L.VideoOverlay);
         assert.equal(requireLeaflet().distortableVideoOverlay, m.distortableVideoOverlay, 'registered as the UMD registers');
     });

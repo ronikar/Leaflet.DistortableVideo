@@ -14,6 +14,15 @@ that has no such heading.
 - Internal simplification of the source, comments and tests. No behavior
   change.
 
+### Fixed
+- The default import, where 1.2 gave the UMD's module object, has that
+  object's keys again, in its order (`DistortableVideoOverlay`, `default`,
+  `distortableVideoOverlay`), and its non-enumerable `__esModule: true`. 1.3.0
+  listed them in another order and had no `__esModule`. It stays the factory,
+  so `typeof` is `'function'` where 1.2 gave `'object'`: 1.2 gave the factory
+  itself in other setups (esbuild and Vite without `"type": "module"`, for
+  one), and one default cannot be both.
+
 ## 1.3.0 — 2026-12-14
 
 ### Added
