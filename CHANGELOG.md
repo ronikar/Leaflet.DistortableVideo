@@ -28,9 +28,10 @@ that has no such heading.
   top-level await failed the build (`Top-level await is currently not
   supported with the "cjs" output format`). Node's `import` now finds that file
   under the `node-addons` condition, which bundlers do not set, and other tools
-  that match `node` get `dist/index.webpack.mjs`. Node 16 and 18 keep loading
-  Leaflet 2 by `import`, except on 16.0 to 16.9, which have no `node-addons`,
-  and under `--no-addons`.
+  that match `node` get `dist/index.webpack.mjs`. Node versions without
+  `require()` of ES modules (before 20.19 and 22.12) keep loading Leaflet 2 by
+  `import`, except on 16.0 to 16.9, which have no `node-addons`, and under
+  `--no-addons`.
 - A trailing slash, `leaflet-distortable-video/dist/`, resolves to
   `dist/index.js` again, as it did up to 1.2, in Node's `require()` (16 to 26)
   and now its `import` too, in esbuild, Rollup and Vite 6. 1.3.0 refused it
@@ -38,7 +39,8 @@ that has no such heading.
   forbidden"). It still fails in webpack 5 and Vite 8, which refuse any path
   ending in a slash once a package has `"exports"`, and for the package root,
   `leaflet-distortable-video/`, which Node and esbuild cannot map. Node 17 and
-  later print a DEP0155 deprecation warning for it. Write `dist` without the
+  later print a DEP0155 deprecation warning for any path ending in a slash,
+  even one that then fails to resolve, such as `src/`. Write `dist` without the
   slash.
 
 ## 1.3.0 — 2026-12-14

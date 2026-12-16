@@ -267,7 +267,8 @@ class.
   `dist/index.js` again from 1.3.1 in Node, for `import` as well, esbuild, Rollup and Vite up to
   6, but not in webpack 5 or Vite 8, which refuse a path that ends in a slash once a package has
   `"exports"`, nor for the package root, `leaflet-distortable-video/`. Node 17 and later warn once
-  that such a mapping is deprecated (DEP0155). Drop the slash: `leaflet-distortable-video/dist`.
+  that such a mapping is deprecated (DEP0155), for any path that ends in a slash, even one that
+  then fails to resolve. Drop the slash: `leaflet-distortable-video/dist`.
   Import the package by its name, though. Vite and esbuild take the ES module build for the name,
   so a deep import of `dist/index.js` beside it is a second copy of the plugin, with a second
   `DistortableVideoOverlay` class.
@@ -277,8 +278,8 @@ class.
   replace its default `module`. In 1.3.0 it got `dist/index.node.mjs` instead, which is for Node
   itself: it uses top-level await, so the build failed as CommonJS. Node finds that file under the
   `node-addons` condition, which esbuild does not set. Node sets it from 16.10 on, unless run with
-  `--no-addons`; without it, Node 16 and 18 get `dist/index.webpack.mjs` too, which cannot load
-  Leaflet 2 there, as up to 1.2.
+  `--no-addons`; without it, Node gets `dist/index.webpack.mjs` too, which cannot load
+  Leaflet 2 on versions without `require()` of ES modules (before 20.19 and 22.12), as up to 1.2.
 
 ### Corners
 The corners can be given in three forms:
