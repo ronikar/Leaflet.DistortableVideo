@@ -43,16 +43,8 @@ export function calculateRectangleCorners(topLeft, height, width) {
 }
 
 export function areSomeCornersEqual(corners) {
-    const { topLeft, topRight, bottomRight, bottomLeft } = corners;
-
-    if (areCornersEqual(topLeft, topRight)) return true;
-
-    const arr = [topLeft, topRight];
-    if (arr.some(corner => areCornersEqual(corner, bottomRight))) return true;
-
-    arr.push(bottomRight);
-
-    return arr.some(corner => areCornersEqual(corner, bottomLeft));
+    const points = CORNER_NAMES.map((name) => corners[name]);
+    return points.some((p, i) => points.slice(i + 1).some((q) => areCornersEqual(p, q)));
 }
 
 export function areCornersEqual(corner, otherCorner) {

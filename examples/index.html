@@ -228,7 +228,7 @@
                 <h2 id="lf1">Leaflet 1</h2>
                 <span class="badge v1">1.9.4</span>
             </div>
-            <p class="sec-note">Most of these show footage that is <em>not</em> aligned to the map being registered onto the ground it covers &mdash; which is the reason the plugin exists. These use Leaflet 1's
+            <p class="sec-note">Most clips here are rotated or skewed relative to the map &mdash; the case the plugin exists for. These use Leaflet 1's
                 lowercase factories (<code>L.map</code>, <code>L.latLng</code>).</p>
 
             <ul class="cards">
@@ -334,14 +334,10 @@
                 is final.</p>
             <p>These pages have no network dependencies &mdash; Leaflet and both clips are vendored, and a static
                 Blue Marble image sits below the tile layer so the demos still work with no connection. Online the
-                tiles cover it.</p>
-            <p>The footage is NASA <a href="https://nasa-gibs.github.io/gibs-api-docs/">GIBS</a> VIIRS/SNPP
+                tiles cover it. The footage is NASA <a href="https://nasa-gibs.github.io/gibs-api-docs/">GIBS</a> VIIRS/SNPP
                 true-colour imagery of the eastern Pacific, 8&ndash;15 October 2024 &mdash; public domain, and
                 self-hosted rather than hotlinked. Both clips are regenerable with
                 <code>npm run demo:video</code>; the settings that produced them are recorded alongside each file.</p>
-            <p>Every example places its footage on the exact ground it covers, so the coastlines continue out of
-                the video and into the basemap. The corner-based demos use a clip stored 30&deg; off north-up: the
-                overlay rotates it back, which is work no plain image overlay can do.</p>
         </footer>
 
     </div>
