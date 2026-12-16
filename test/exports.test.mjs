@@ -343,6 +343,12 @@ test('"exports" gives Node\'s require the UMD and its import the entry over it',
     assert.equal(fileURLToPath(import.meta.resolve('leaflet-distortable-video')), join(root, 'dist', 'index.node.mjs'));
 });
 
+// Node's import never read a directory, so 1.2 threw ERR_UNSUPPORTED_DIR_IMPORT
+// here; "./*/" gives it the file require() gets.
+test('a trailing slash resolves for Node\'s import as for its require()', () => {
+    assert.equal(fileURLToPath(import.meta.resolve('leaflet-distortable-video/dist/')), join(root, 'dist', 'index.js'));
+});
+
 // webpack 4 and Parcel 2 take "module" and ignore "exports". webpack 4 reads an
 // .mjs file strictly, so the ES module build's named imports from Leaflet 1,
 // which is CommonJS, failed every build there that 1.2 passed. The entry over
@@ -356,10 +362,11 @@ test('"module" names an entry that imports nothing by name', () => {
 // "exports" closes off every path it does not list. Every path a require()
 // could reach before it existed must still reach the same file: each file the
 // package ships, by its full name, and each path require() completes to one -
-// a .js or .json file without its extension, a directory with an index.js. The
-// list is read from the files that ship rather than written out, so a new file
-// is covered. Not covered, and no longer resolved: a trailing slash, such as
-// 'leaflet-distortable-video/dist/', which require() read as the directory.
+// a .js or .json file without its extension, a directory with an index.js,
+// with or without a trailing slash. The list is read from the files that ship
+// rather than written out, so a new file is covered. 1.3.0 lost the trailing
+// slash, 'leaflet-distortable-video/dist/': Node 17 and later read no "exports"
+// key that ends in a slash, so the pattern "./*/" maps it.
 test('each shipped file, by its name or a path require() completes, resolves as it did without "exports"', () => {
     const self = createRequire(join(root, 'x.js'));
     // npm ships LICENSE and package.json whatever "files" says.
@@ -374,7 +381,10 @@ test('each shipped file, by its name or a path require() completes, resolves as 
     for (const file of shipped) {
         paths.add(file);
         paths.add(file.replace(/\.(js|json)$/, ''));
-        if (/\/index\.js$/.test(file)) paths.add(file.replace(/\/index\.js$/, ''));
+        if (/\/index\.js$/.test(file)) {
+            paths.add(file.replace(/\/index\.js$/, ''));
+            paths.add(file.replace(/index\.js$/, ''));
+        }
     }
     const checked = [];
     for (const path of paths) {
@@ -385,7 +395,7 @@ test('each shipped file, by its name or a path require() completes, resolves as 
     }
     // Among them those that "exports" without "./*" and "./package" closes off,
     // and one of each other kind.
-    for (const path of ['README.md', 'LICENSE', 'package', 'dist', 'dist/index.min', 'src/utility/css', 'dist/index.js.map']) {
+    for (const path of ['README.md', 'LICENSE', 'package', 'dist', 'dist/', 'dist/index.min', 'src/utility/css', 'dist/index.js.map']) {
         assert.ok(checked.includes(path), `${path} was checked`);
     }
 });

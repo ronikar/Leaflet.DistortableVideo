@@ -263,7 +263,11 @@ class.
   as before 1.3.0: `dist/index.js`, `dist/index.min.js`, the source maps, `src/...`, `README.md`,
   `LICENSE` and `package.json`. So do the paths `require()` completed: `dist`, `dist/index`,
   `package`, and the `.js` files without the extension. TypeScript still finds the declarations at
-  `src/index`. A trailing slash, as in `leaflet-distortable-video/dist/`, no longer resolves.
+  `src/index`. A trailing slash, as in `leaflet-distortable-video/dist/`, resolves to
+  `dist/index.js` again from 1.3.1 in Node, for `import` as well, esbuild, Rollup and Vite up to
+  6, but not in webpack 5 or Vite 8, which refuse a path that ends in a slash once a package has
+  `"exports"`, nor for the package root, `leaflet-distortable-video/`. Node 17 and later warn once
+  that such a mapping is deprecated (DEP0155). Drop the slash: `leaflet-distortable-video/dist`.
   Import the package by its name, though. Vite and esbuild take the ES module build for the name,
   so a deep import of `dist/index.js` beside it is a second copy of the plugin, with a second
   `DistortableVideoOverlay` class.

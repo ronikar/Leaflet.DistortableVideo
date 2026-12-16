@@ -36,6 +36,7 @@
     "./src/utility/projections": "./src/utility/projections.js",
     "./package": "./package.json",
     "./package.json": "./package.json",
+    "./*/": "./*/index.js",
     "./*": "./*"
   },
   "files": [

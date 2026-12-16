@@ -75,3 +75,15 @@ test('esbuild with its default conditions still takes the ES module build', asyn
         assert.deepEqual(files, ['dist/index.mjs'], platform);
     }
 });
+
+// 'leaflet-distortable-video/dist/' resolved to dist/index.js up to 1.2, and
+// failed in 1.3.0: "Importing the directory "./dist/" is forbidden by this
+// package". esbuild, as Node, reads no "exports" key that ends in a slash, and
+// the pattern "./*/" maps it. webpack 5 and Vite 8 refuse any path that ends
+// in a slash once a package has "exports".
+test('esbuild resolves a trailing slash, leaflet-distortable-video/dist/, to dist/index.js', async () => {
+    for (const platform of ['node', 'browser']) {
+        const { files } = await bundle(`import 'leaflet-distortable-video/dist/';`, { platform, format: 'esm' });
+        assert.deepEqual(files, ['dist/index.js'], platform);
+    }
+});

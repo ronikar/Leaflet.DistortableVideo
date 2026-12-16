@@ -31,6 +31,15 @@ that has no such heading.
   that match `node` get `dist/index.webpack.mjs`. Node 16 and 18 keep loading
   Leaflet 2 by `import`, except on 16.0 to 16.9, which have no `node-addons`,
   and under `--no-addons`.
+- A trailing slash, `leaflet-distortable-video/dist/`, resolves to
+  `dist/index.js` again, as it did up to 1.2, in Node's `require()` (16 to 26)
+  and now its `import` too, in esbuild, Rollup and Vite 6. 1.3.0 refused it
+  (`MODULE_NOT_FOUND`; in esbuild "Importing the directory "./dist/" is
+  forbidden"). It still fails in webpack 5 and Vite 8, which refuse any path
+  ending in a slash once a package has `"exports"`, and for the package root,
+  `leaflet-distortable-video/`, which Node and esbuild cannot map. Node 17 and
+  later print a DEP0155 deprecation warning for it. Write `dist` without the
+  slash.
 
 ## 1.3.0 — 2026-12-14
 
