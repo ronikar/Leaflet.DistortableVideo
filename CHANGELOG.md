@@ -22,6 +22,15 @@ that has no such heading.
   so `typeof` is `'function'` where 1.2 gave `'object'`: 1.2 gave the factory
   itself in other setups (esbuild and Vite without `"type": "module"`, for
   one), and one default cannot be both.
+- esbuild bundling for `platform: 'node'` with conditions of its own, which
+  replace its default `module`, builds again, as a CommonJS bundle too, from
+  the UMD build as in 1.2. 1.3.0 gave it `dist/index.node.mjs`, whose
+  top-level await failed the build (`Top-level await is currently not
+  supported with the "cjs" output format`). Node's `import` now finds that file
+  under the `node-addons` condition, which bundlers do not set, and other tools
+  that match `node` get `dist/index.webpack.mjs`. Node 16 and 18 keep loading
+  Leaflet 2 by `import`, except on 16.0 to 16.9, which have no `node-addons`,
+  and under `--no-addons`.
 
 ## 1.3.0 — 2026-12-14
 

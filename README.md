@@ -243,7 +243,8 @@ copy of it.
 | Vite, esbuild and other bundlers that match the `module` condition, for `import` and `require()` alike | `dist/index.mjs` |
 | webpack 5 | `import`: `dist/index.webpack.mjs`, the UMD build with the factory as the default export. `require()`: `dist/index.js` |
 | webpack 4, Parcel 2, and other tools that read the `"module"` field and not `"exports"` | `dist/index.webpack.mjs` |
-| Node `import` | `dist/index.node.mjs`, which loads the UMD build, or `dist/index.mjs` where Node cannot `require()` Leaflet |
+| Node `import` | `dist/index.node.mjs`, under the `node-addons` condition, which loads the UMD build, or `dist/index.mjs` where Node cannot `require()` Leaflet |
+| Bundlers that match `node` but neither `module` nor `webpack`, such as esbuild with conditions of your own | `import`: `dist/index.webpack.mjs`. `require()`: `dist/index.js` |
 | `require()` in Node and in webpack | `dist/index.js` |
 | TypeScript | `src/index.d.mts` for `import`, `src/index.d.ts` for `require()` |
 
@@ -267,11 +268,13 @@ class.
   so a deep import of `dist/index.js` beside it is a second copy of the plugin, with a second
   `DistortableVideoOverlay` class.
 * **Custom conditions.** A bundler that matches `node` and `import` but neither `module` nor
-  `webpack` gets `dist/index.node.mjs`, which is for Node itself: it uses top-level await and
-  `createRequire()`. esbuild does this when it bundles for `platform: 'node'` with conditions of
-  your own, which replace its default `module`. An import of the plugin then fails to build as
-  CommonJS, where 1.2 built, and fails to run as an ES module, as 1.2 did. Add `module` to the
-  conditions, and esbuild bundles `dist/index.mjs`, which builds and runs both ways.
+  `webpack` gets `dist/index.webpack.mjs`, the UMD build, as it got `dist/index.js` up to 1.2.
+  esbuild does this when it bundles for `platform: 'node'` with conditions of your own, which
+  replace its default `module`. In 1.3.0 it got `dist/index.node.mjs` instead, which is for Node
+  itself: it uses top-level await, so the build failed as CommonJS. Node finds that file under the
+  `node-addons` condition, which esbuild does not set. Node sets it from 16.10 on, unless run with
+  `--no-addons`; without it, Node 16 and 18 get `dist/index.webpack.mjs` too, which cannot load
+  Leaflet 2 there, as up to 1.2.
 
 ### Corners
 The corners can be given in three forms:
