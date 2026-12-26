@@ -84,7 +84,7 @@
     "esbuild": "^0.28.2",
     "leaflet-2-beta": "npm:leaflet@2.0.0-beta.6",
     "playwright": "^1.66.0",
-    "rollup": "^4.70.2",
+    "rollup": "^5.0.4",
     "typescript": "^7.0.2"
   }
 }
