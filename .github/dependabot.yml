@@ -38,6 +38,12 @@ updates:
     # The group is one pull request, so this leaves room for a few majors
     # without letting a backlog pile up unreviewed.
     open-pull-requests-limit: 3
+    # Playwright 1.66.1's Linux WebKit never advances an H.264 video's time, which
+    # fails the render tests in CI (1.66.0 passes on the same runner). Skip only
+    # that release, so the next one is proposed and tested.
+    ignore:
+      - dependency-name: playwright
+        versions: ["1.66.1"]
     # A release is not proposed until it is a week old (Dependabot's default is
     # three days), so a compromised or broken publish has time to be caught and
     # pulled before it reaches the build that writes dist/.
