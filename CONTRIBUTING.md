@@ -2,8 +2,8 @@
 
 How to build, test and run the examples from a checkout.
 
-## Node.js 20 or newer
-Needs Node.js 20+ (CI uses 26); older versions fail in rollup's terser, `tsc` and Playwright.
+## Node.js 22.22 or newer
+Needs Node.js 22.22+ (CI uses 26), which rollup 5 requires.
 This only affects working on the repo, not apps using the package.
 
 ## Building
